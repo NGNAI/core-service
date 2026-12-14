@@ -1,0 +1,181 @@
+name: Security Scan (OWASP Dependency-Check)
+
+# Quét CVE cho dependency bằng OWASP Dependency-Check.
+# - Chạy khi có thay đổi dependency (pom.xml) hoặc khi sửa chính workflow này
+# - Chạy định kỳ hàng tuần để phát hiện CVE MỚI công bố cho dependency cũ
+# - Chạy tay khi cần
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "**/pom.xml"
+      - "dependency-check-suppressions.xml"
+      - ".github/workflows/security-scan.yml"
+  pull_request:
+    paths:
+      - "**/pom.xml"
+      - "dependency-check-suppressions.xml"
+  schedule:
+    # 02:00 UTC thứ Hai hàng tuần — bắt CVE mới cho dependency đang dùng
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+jobs:
+  dependency-check:
+    # Runner linux. Repo này đang dùng self-hosted cho deploy; nếu muốn dùng runner
+    # GitHub-hosted thì đổi thành `runs-on: ubuntu-latest`.
+    runs-on: [self-hosted, linux]
+    # Chặn job treo vô hạn khi NVD chậm/rate-limit. Cold cache không có API key
+    # có thể mất 10-20 phút; có cache + key thì ~1-2 phút.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # Cần cho bước upload SARIF lên GitHub Code Scanning
+      security-events: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      # Cache dữ liệu NVD (~240 MB) giữa các lần chạy. Không có bước này, MỌI lần
+      # chạy đều phải tải lại toàn bộ NVD từ đầu -> rất chậm và dễ bị rate-limit 429.
+      #
+      # LƯU Ý: KHÔNG dùng `~/.m2/...` ở đây. Trên self-hosted runner, `~` được resolve
+      # lúc ĐỌC cấu hình (trước khi bất kỳ bước nào set HOME), nên có thể ra path rỗng
+      # hoặc path của user khác. Dùng đường dẫn tuyệt đối cho chắc chắn.
+      - name: Cache NVD data
+        uses: actions/cache@v4
+        with:
+          path: /home/github-runner/.m2/repository/org/owasp/dependency-check-data
+          # Không dùng hashFiles để key ổn định giữa các lần chạy;
+          # 24h/lần plugin tự kiểm tra cập nhật NVD (nvdValidForHours=24).
+          key: nvd-data-v1
+          restore-keys: |
+            nvd-data-v1
+
+      - name: Run OWASP Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          # BẮT BUỘC trên self-hosted runner: shell của job không có HOME.
+          # `mvnw` chạy với `set -euf` (dòng 32) nên `${HOME}` unbound = crash ngay:
+          #   ./mvnw: line 145: HOME: unbound variable
+          # Cùng workaround này đã dùng trong deploy-core-service.yml.
+          HOME: /home/github-runner
+        run: |
+          chmod +x ./mvnw
+
+          # QUAN TRỌNG: nếu secret NVD_API_KEY chưa được tạo, biểu thức ở trên
+          # trả về CHUỖI RỖNG (không phải biến không tồn tại). Plugin sẽ gửi
+          # `apiKey=` rỗng lên NVD -> NVD trả 404 -> NoDataException -> job đỏ.
+          # (Đã kiểm chứng: không có apiKey => 200 OK; apiKey= rỗng => 404.)
+          # Vì vậy phải unset khi rỗng để plugin dùng chế độ "không key".
+          if [ -z "${NVD_API_KEY:-}" ]; then
+            unset NVD_API_KEY
+            echo "::warning title=NVD_API_KEY chua cau hinh::Secret NVD_API_KEY chua duoc tao. Se tai NVD khong co API key (rat cham, de bi rate-limit 429). Tao key mien phi tai https://nvd.nist.gov/developers/request-an-api-key roi them vao Settings > Secrets and variables > Actions."
+          fi
+
+          ./mvnw -B -ntp dependency-check:aggregate
+
+      # SARIF giúp CVE hiện trực tiếp trong tab "Security > Code scanning" của repo.
+      # Chỉ hoạt động khi repo bật GitHub Advanced Security / Code Scanning;
+      # nếu chưa bật, bước này fail nhưng không làm hỏng job (continue-on-error).
+      - name: Upload SARIF to Code Scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: target/dependency-check-report.sarif
+
+      # Luôn giữ HTML + JSON để xem lại khi job đỏ
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: |
+            target/dependency-check-report.html
+            target/dependency-check-report.json
+          retention-days: 30
+
+      # Tóm tắt nhanh số CVE lên trang Summary của lần chạy
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f target/dependency-check-report.json ]; then
+            echo "Không có report JSON — kiểm tra log bước Dependency-Check." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json, collections, os
+
+          path = "target/dependency-check-report.json"
+          with open(path, encoding="utf-8") as f:
+              deps = json.load(f).get("dependencies", [])
+
+          vulns = [
+              (d.get("fileName", "?"), v)
+              for d in deps
+              for v in (d.get("vulnerabilities") or [])
+          ]
+
+          # Đếm CVE duy nhất (một CVE có thể gắn cho nhiều artifact)
+          uniq = {}
+          for _, v in vulns:
+              uniq.setdefault(v.get("name", "?"), v)
+
+          sev = collections.Counter(
+              (v.get("severity") or "unknown").upper() for v in uniq.values()
+          )
+
+          out = []
+          out.append("## OWASP Dependency-Check\n")
+          out.append(f"- Dependency đã quét: **{len(deps)}**")
+          out.append(f"- Dependency có CVE: **{len({f for f, _ in vulns})}**")
+          out.append(f"- CVE duy nhất: **{len(uniq)}**\n")
+
+          if uniq:
+              out.append("| Severity | Số CVE |")
+              out.append("| --- | ---: |")
+              for s in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
+                  if sev.get(s):
+                      out.append(f"| {s} | {sev[s]} |")
+
+              crit = sorted(
+                  (v for v in uniq.values() if (v.get("severity") or "").upper() == "CRITICAL"),
+                  key=lambda v: -((v.get("cvssv3") or {}).get("baseScore") or 0),
+              )[:10]
+              if crit:
+                  out.append("\n### 10 CVE CRITICAL có CVSS cao nhất\n")
+                  out.append("| CVE | CVSS | Artifact |")
+                  out.append("| --- | ---: | --- |")
+                  for v in crit:
+                      name = v.get("name", "?")
+                      score = (v.get("cvssv3") or {}).get("baseScore", "—")
+                      arts = sorted({f for f, x in vulns if x.get("name") == name})
+                      out.append(f"| {name} | {score} | {', '.join(arts[:2])} |")
+          else:
+              out.append("✅ Không phát hiện CVE nào.\n")
+
+          out.append("\n> Report đầy đủ ở artifact `dependency-check-report`.")
+          out.append("> Lưu ý: NVD gán CPE theo cấp project (vd `vmware:spring_framework`),")
+          out.append("> nên có thể có CVE bị gắn cho artifact không liên quan (false-positive).")
+          out.append("> Luôn đọc `description` và đối chiếu `jar tf` trước khi xử lý.")
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          text = "\n".join(out) + "\n"
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write(text)
+          else:
+              print(text)
+          PY

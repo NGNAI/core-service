@@ -109,8 +109,13 @@
         <dependency>
             <groupId>org.springframework.integration</groupId>
             <artifactId>spring-integration-file</artifactId>
-            <!-- Ghi đè version BOM (7.0.4) để vá CVE-2026-40987 (HIGH) -->
-            <version>7.0.5</version>
+            <!--
+                KHÔNG pin version ở đây — để Spring Boot BOM 4.0.9 quyết định (7.0.7).
+                Trước đây pin 7.0.5 để vá CVE-2026-40987; nhưng BOM 4.0.9 đã đi xa hơn
+                (7.0.7) và vá luôn CVE-2026-47864, CVE-2026-59307, CVE-2026-59324,
+                CVE-2026-59293, CVE-2026-59274... Pin cứng sẽ CHẶN BOM nâng cấp và
+                khiến các CVE đó quay lại.
+            -->
         </dependency>
         <dependency>
             <groupId>com.github.f4b6a3</groupId>
