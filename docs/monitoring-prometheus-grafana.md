@@ -14,7 +14,8 @@ core-service (/api/v1/actuator/prometheus)  --scrape(basic auth)-->  Prometheus 
     username `monitor`, password lấy từ env `ACTUATOR_USER_PASSWORD` (mặc định `changeme`).
   - KHÔNG dùng `spring.security.user` trong yml vì project có bean `PasswordEncoder` tùy chỉnh
     khiến auto-config có thể không tạo user → basic auth luôn trả 401.
-- **Spring Boot Admin** vẫn hoạt động bình thường vì `/actuator/health` và `/actuator/info` vẫn `permitAll`.
+- `/actuator/health` và `/actuator/info` vẫn `permitAll` để các công cụ monitoring/health check
+  truy cập không cần xác thực.
 
 ## 2. Thay đổi trong code
 

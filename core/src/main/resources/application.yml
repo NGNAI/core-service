@@ -14,7 +14,7 @@ server:
 
 spring:
   application:
-    # Tên ứng dụng: dùng cho monitoring (Prometheus/Grafana/Spring Boot Admin),
+    # Tên ứng dụng: dùng cho monitoring (Prometheus/Grafana),
     # tên instance trong log, tag metrics. Nên là tên dễ nhận diện.
     name: "NGN AI core"
 
@@ -67,6 +67,14 @@ spring:
     url: "jdbc:postgresql://${DB_HOST:192.168.30.72}:${DB_PORT:5432}/${DB_NAME:core_service_3}"
     username: "${DB_USERNAME:postgres}"
     password: "${DB_PASSWORD:P@ssw0rd}"
+    hikari:
+      maximum-pool-size: 20        # tổng = số instance × 20, phải < postgres max_connections
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      pool-name: "core-service-pool"
+      # leak-detection-threshold: 20000   # bật khi nghi rò rỉ connection
 
   # ==========================================================================
   # JPA / HIBERNATE (ánh xạ entity -> bảng DB)
@@ -120,22 +128,6 @@ spring:
       lettuce:
         shutdown-timeout: 100
 
-  # Spring Boot Admin Client: đăng ký ứng dụng với Spring Boot Admin Server để theo dõi qua UI
-  # boot:
-  #   admin:
-  #     client:
-  #       # URL của Spring Boot Admin Server (đổi theo địa chỉ server thật của bạn)
-  #       url: "http://localhost:8081"
-  #       enabled: true
-  #       auto-registration: true
-  #       auto-deregistration: true
-  #       register-once: true
-  #       instance:
-  #         name: "${spring.application.name}"
-  #         management-url: "http://localhost:8080/api/v1/actuator"
-  #         service-url: "http://localhost:8080/api/v1"
-  #         health-url: "http://localhost:8080/api/v1/actuator/health"
-
 # ============================================================================
 # LOGGING (log level + tích hợp Loki)
 # ============================================================================
@@ -153,8 +145,9 @@ logging:
     org.springframework.web: "DEBUG"
     root: "INFO"
     com.baeldung: "TRACE"
-    de.codecentric.boot.admin.client: "DEBUG"
     org.springframework.boot.actuate: "DEBUG"
+    com.zaxxer.hikari: DEBUG                    # in HikariConfig đầy đủ khi start
+    org.hibernate.engine.jdbc.env.internal.JdbcEnvironmentInitiator: WARN   # ẩn dòng "undefined/unknown"
   # ==========================================================================
   # LOKI (log aggregation - gom log về Loki để truy vấn trên Grafana)
   # ==========================================================================

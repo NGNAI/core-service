@@ -23,6 +23,5 @@
     <modules>
         <module>core</module>
         <module>common</module>
-        <module>admin-server</module>
     </modules>
 </project>

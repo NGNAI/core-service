@@ -4,7 +4,7 @@ Hướng dẫn cho AI agents làm việc trong repo `core-service`.
 
 ## Tech stack
 - **Spring Boot 4.0.6** + **Java 25** (Temurin 25)
-- **Maven** multi-module: `core` (main), `common` (shared), `admin-server` (Spring Boot Admin)
+- **Maven** multi-module: `core` (main), `common` (shared)
 - **PostgreSQL** + Flyway migrations (`core/src/main/resources/db/migration/`)
 - **Redis** cache, **MinIO** object storage
 - **Spring Security** OAuth2 Resource Server + JWT (Nimbus JOSE)
@@ -67,7 +67,6 @@ Hướng dẫn cho AI agents làm việc trong repo `core-service`.
 ## Modules
 - `core/` — toàn bộ business logic, REST API
 - `common/` — shared util (`ai.util`)
-- `admin-server/` — Spring Boot Admin server (monitoring)
 
 ## Testing
 - Hiện chưa có unit test convention rõ ràng. Manual test qua Postman/Swagger UI (`/swagger-ui/**`)

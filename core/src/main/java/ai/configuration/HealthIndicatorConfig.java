@@ -26,7 +26,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@code ingestionApi} — kiểm tra IngestionAPI endpoint /health</li>
  * </ul>
  * Các indicator này xuất hiện trong Spring Boot Actuator {@code /actuator/health}
- * và được Spring Boot Admin UI hiển thị chi tiết.
+ * và được hiển thị chi tiết qua Actuator health endpoint.
  */
 @Slf4j
 @RequiredArgsConstructor

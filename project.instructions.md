@@ -8,8 +8,7 @@ This is a multi-module Spring Boot application built with Maven. The project fol
 core-service/
 ├── pom.xml (parent)
 ├── core/     (main application module)
-├── common/   (shared components)
-└── admin-server/ (Spring Boot Admin server)
+└── common/   (shared components)
 ```
 
 ## Modules
@@ -17,7 +16,6 @@ core-service/
 ### Core Module
 - Main application module containing business logic
 - Dependencies: Spring Web, Data JPA, Security, Batch, Validation
-- Integration with Spring Admin for monitoring
 - OpenAPI/Swagger documentation
 - OAuth2 Resource Server for authentication
 - PostgreSQL database integration
@@ -27,11 +25,6 @@ core-service/
 ### Common Module
 - Shared components and utilities
 - Reusable code across other modules
-
-### Admin Server Module
-- Spring Boot Admin server for monitoring applications
-- Provides UI to monitor Spring Boot applications
-- Security protection for admin endpoints
 
 ## Key Technologies
 - **Spring Boot 4.0.3** with Java 25
@@ -74,6 +67,5 @@ mvn spring-boot:run -pl core
 - Spring Security configuration
 
 ## Monitoring
-- Spring Boot Admin integration
 - Actuator endpoints for health and metrics
-- Application monitoring via UI
+- Prometheus + Grafana + Loki (xem `monitoring/`)

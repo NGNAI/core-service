@@ -11,7 +11,6 @@ The project is a **multi‑module Maven** Spring Boot application that follows *
 |--------|----------------|
 | `core/` | Main application – business logic, REST APIs, security, persistence, and integrations (PostgreSQL, Redis, MinIO). |
 | `common/` | Shared utilities, constants, and reusable components used across all modules. |
-| `admin-server/` | Spring Boot Admin server for monitoring the health and metrics of the `core` application. |
 
 ### Core Architectural Patterns
 * **Layered Architecture** – `Controller → Service → Repository → Entity`. 
