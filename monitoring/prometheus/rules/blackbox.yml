@@ -1,0 +1,115 @@
+# ============================================================================
+# Alert rules cho blackbox_exporter — UP/DOWN của service trên nhiều máy chủ
+# ============================================================================
+# Mount vào /etc/prometheus/rules/ (đã cấu hình rule_files trong prometheus.yml)
+#
+# Đây là NGUỒN SỰ THẬT DUY NHẤT về up/down của service — thay thế 2 alert cũ
+# CoreServiceDown / CoreServiceHealthDown (dựa trên up{job="core-service"}).
+#
+# Route + inhibit sẵn có trong alertmanager.yml dùng group_by [alertname,
+# severity, service] và inhibit theo label `service` → chỉ cần đặt đúng
+# `service` (trùng tên logic) là hoạt động, KHÔNG phải sửa route.
+# ============================================================================
+groups:
+  - name: blackbox.rules
+    rules:
+      # ── 1. TARGET DOWN ────────────────────────────────────────────────────
+      # probe_success = 0 khi: HTTP trả non-2xx, timeout, TCP bị refuse.
+      # `for: 2m` + scrape 30s = cần 4 lần fail liên tiếp → tránh báo động giả
+      # do 1 gói tin rớt.
+      - alert: BlackboxTargetDown
+        expr: probe_success == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "{{ $labels.service }} DOWN trên {{ $labels.server }}"
+          description: >-
+            {{ $labels.service }} ({{ $labels.instance }}) không phản hồi đúng
+            trong 2 phút qua. Loại probe: {{ $labels.probe_type }}.
+            Kiểm tra: process còn chạy? log service? kết nối mạng tới
+            {{ $labels.server }}?
+
+      # ── 2. HTTP lỗi NHƯNG port vẫn mở ────────────────────────────────────
+      # Đây là trường hợp nguy hiểm nhất mà agent cũ CHE GIẤU (nó fallback
+      # sang TCP và báo UP khi port mở). Thực chất app đã chết ở tầng logic:
+      # trả 503 do mất DB, deadlock, hết connection pool, migration fail...
+      # → warning (không critical) vì máy vẫn sống, nhưng user đã bị ảnh hưởng.
+      - alert: BlackboxHttpDownPortOpen
+        expr: |
+          probe_success{probe_type="http"} == 0
+            and on (server, service)
+          probe_success{probe_type="tcp"} == 1
+        for: 3m
+        labels:
+          severity: warning
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "{{ $labels.service }}: port mở nhưng HTTP lỗi"
+          description: >-
+            {{ $labels.service }} trên {{ $labels.server }} vẫn mở port
+            (TCP OK) nhưng endpoint health trả lỗi
+            (probe_success=0, module={{ $labels.module }}).
+            App đang chạy nhưng không phục vụ được — thường do mất kết nối
+            DB, hết connection pool, hoặc health check phụ thuộc đang DOWN.
+            Xem HTTP status code cụ thể ở panel "HTTP status code" của
+            dashboard Blackbox.
+
+      # ── 3. BLACKBOX EXPORTER CHẾT (deadman) ──────────────────────────────
+      # Khi exporter chết, probe_success BIẾN MẤT (không thành 0) → alert 1
+      # sẽ im lặng và dashboard có gap. Alert này bắt chính khoảng trống đó
+      # bằng `up` (Prometheus scrape được exporter hay không).
+      # Đây là thứ health-agent cũ KHÔNG làm được: agent chết = im lặng hoàn toàn.
+      - alert: BlackboxExporterDown
+        expr: up{job=~"blackbox-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: monitoring
+        annotations:
+          summary: "blackbox_exporter KHÔNG scrape được"
+          description: >-
+            Prometheus không scrape được {{ $labels.instance }}
+            (job {{ $labels.job }}) trong 2 phút. Nghĩa là TOÀN BỘ target mà
+            exporter {{ $labels.instance }} phụ trách đang KHÔNG được giám sát
+            (dữ liệu up/down bị mất, không phải service chết).
+            Kiểm tra container `monitoring-blackbox` trên máy monitoring.
+
+      # ── 4. TLS certificate sắp hết hạn ───────────────────────────────────
+      # Chỉ áp dụng cho target https:// — với http:// metric này vắng mặt nên
+      # alert inactive (không phải lỗi).
+      - alert: BlackboxSslCertExpiringSoon
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 14
+          and
+          probe_ssl_earliest_cert_expiry > 0
+        for: 1h
+        labels:
+          severity: warning
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "TLS cert của {{ $labels.service }} hết hạn trong < 14 ngày"
+          description: >-
+            Certificate của {{ $labels.instance }} sẽ hết hạn sau
+            {{ $value | printf "%.0f" }} ngày nữa. Gia hạn trước khi service
+            bị client từ chối kết nối.
+
+      # ── 5. Probe chậm (hiệu năng, không phải down) ───────────────────────
+      # probe_duration_seconds = thời gian THỰC hiện probe từ exporter:
+      #   http → thời gian nhận toàn bộ response
+      #   tcp  → thời gian bắt tay TCP
+      # Ngưỡng 5s khớp với `timeout: 5s` trong blackbox.yml (gần timeout =
+      # sắp bị đánh DOWN).
+      - alert: BlackboxProbeSlow
+        expr: probe_duration_seconds > 5
+        for: 10m
+        labels:
+          severity: warning
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "Probe {{ $labels.service }} chậm ({{ $value }}s)"
+          description: >-
+            {{ $labels.service }} trên {{ $labels.server }} phản hồi chậm hơn
+            5 giây trong 10 phút. Chưa DOWN nhưng gần ngưỡng timeout 5s —
+            kiểm tra tải CPU / DB / mạng của {{ $labels.server }}.
