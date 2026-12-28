@@ -58,6 +58,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.annotation.Timed;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -111,6 +115,13 @@ public class RagService {
     ObjectMapper objectMapper;
 
     /**
+     * Dùng để đo THỜI GIAN STREAM thật của các method trả {@link Flux}.
+     * {@code @Timed} không làm được việc này vì nó chỉ bọc lúc tạo Flux (vài micro-giây),
+     * không bọc lúc dữ liệu thực sự chảy về client.
+     */
+    MeterRegistry meterRegistry;
+
+    /**
      * Generate a string response from RAG API based on the provided request DTO.
      * This method handles the JSON response, extracting the content from the
      * "choices" array and returning it as a string. If the response is empty or
@@ -118,6 +129,8 @@ public class RagService {
      * @param requestDto
      * @return
      */
+    @Counted(value = "rag.completion.calls", description = "Số lần gọi RAG completion (non-stream)")
+    @Timed(value = "rag.completion", description = "Thời gian gọi RAG completion (non-stream)")
     public String generateString(RagCompletionRequestDto requestDto) {
         try {
             return extractCompletionContent(ragApiService.general(requestDto));
@@ -177,6 +190,7 @@ public class RagService {
      * @return
      * @throws JsonProcessingException
      */
+    @Counted(value = "rag.chat.topic.calls", description = "Số lần chat với Topic (stream)")
     public Flux<String> chatTopic(UUID topicId, TopicCreateConversationRequestDto requestDto,
             List<TopicSourceResponseDto> uploadedSources)
             throws JsonProcessingException {
@@ -273,7 +287,12 @@ public class RagService {
         StringBuilder source = new StringBuilder();
         StringBuilder suggestedReplies = new StringBuilder();
 
-        return ragApiService.topicChat(ragCompletionRequestDto)
+        // Đo THỜI GIAN STREAM THẬT (từ token đầu tới khi đóng stream).
+        // @Timed không dùng được vì chỉ bọc lúc tạo Flux.
+        Timer.Sample streamSample = Timer.start(meterRegistry);
+
+        try {
+            return ragApiService.topicChat(ragCompletionRequestDto)
                 .startWith(String.format("{\"messageId\": \"%s\"}", assistantMessage.getId()))
                 .startWith(String.format("{\"topicId\": \"%s\"}", topicId))
                 // Trả thêm về dto assistant message luôn
@@ -359,7 +378,22 @@ public class RagService {
                     asyncUpdateTopicSummary(finalTopicId);
                 })
                 .doOnError(e -> log.error("Error during streaming", e))
-                .doFinally(signalType -> log.info("Streaming completed with signal: {}", signalType));
+                .doFinally(signalType -> {
+                    log.info("Streaming completed with signal: {}", signalType);
+                    // Ghi nhận thời gian stream + kết quả (completed/error/cancel)
+                    streamSample.stop(Timer.builder("rag.chat.topic.stream")
+                            .description("Thời gian stream chat Topic tới khi đóng")
+                            .tag("signal", signalType.name())
+                            .register(meterRegistry));
+                });
+        } catch (RuntimeException ex) {
+            // Lỗi xảy ra TRƯỚC khi có Flux (vd build request lỗi) -> vẫn phải ghi nhận
+            streamSample.stop(Timer.builder("rag.chat.topic.stream")
+                    .description("Thời gian stream chat Topic tới khi đóng")
+                    .tag("signal", "SETUP_ERROR")
+                    .register(meterRegistry));
+            throw ex;
+        }
     }
 
     /**
@@ -371,6 +405,7 @@ public class RagService {
      * @return
      * @throws JsonProcessingException
      */
+    @Counted(value = "rag.chat.notebook.calls", description = "Số lần chat với Notebook (stream)")
     public Flux<String> chatNoteBook(UUID noteBookId, NoteBookCreateConversationRequestDto requestDto)
             throws JsonProcessingException {
         // If noteBook not exists, create new noteBook
@@ -442,6 +477,9 @@ public class RagService {
         StringBuilder source = new StringBuilder();
         StringBuilder reasoningSteps = new StringBuilder();
         StringBuilder suggestedReplies = new StringBuilder();
+
+        // Đo THỜI GIAN STREAM THẬT cho chat Notebook
+        Timer.Sample streamSample = Timer.start(meterRegistry);
 
         return ragApiService.noteBookChat(ragCompletionRequestDto)
                 .startWith(String.format("{\"messageId\": \"%s\"}", assistantMessage.getId()))
@@ -528,6 +566,13 @@ public class RagService {
                             .build());
 
                     asyncUpdateNoteBookSummary(finalNoteBookId);
+                })
+                .doFinally(signalType -> {
+                    // Ghi nhận thời gian stream + kết quả (completed/error/cancel)
+                    streamSample.stop(Timer.builder("rag.chat.notebook.stream")
+                            .description("Thời gian stream chat Notebook tới khi đóng")
+                            .tag("signal", signalType.name())
+                            .register(meterRegistry));
                 });
     }
 
@@ -547,6 +592,7 @@ public class RagService {
         return ragApiService.getDraftFormatStandards();
     }
 
+    @Counted(value = "rag.draft.create.calls", description = "Số lần sinh draft bằng AI (stream)")
     public Flux<String> draftCreate(DraftResponseDto draftResponse, Set<String> fileIds) throws JsonProcessingException {
         UUID capturedUserId = JwtUtil.getUserId();
         UUID capturedOrgId = JwtUtil.getOrgId();
@@ -577,6 +623,9 @@ public class RagService {
         StringBuilder questionForUser = new StringBuilder();
         StringBuilder draftContent = new StringBuilder();
         StringBuilder sources = new StringBuilder();
+
+        // Đo THỜI GIAN STREAM THẬT cho draft create
+        Timer.Sample streamSample = Timer.start(meterRegistry);
 
         return ragApiService.draftCreate(draftRagCreateRequestDto)
                 .startWith(String.format("{\"messageId\": \"%s\"}", assistantMessage.getId()))
@@ -683,7 +732,13 @@ public class RagService {
                 .doOnError(e -> {
                     log.error("Error during draft chat streaming", e);
                 })
-                .doFinally(signalType -> log.info("Draft chat streaming completed with signal: {}", signalType));
+                .doFinally(signalType -> {
+                    log.info("Draft create streaming completed with signal: {}", signalType);
+                    streamSample.stop(Timer.builder("rag.draft.create.stream")
+                            .description("Thời gian stream sinh draft tới khi đóng")
+                            .tag("signal", signalType.name())
+                            .register(meterRegistry));
+                });
     }
 
     /**
@@ -696,6 +751,7 @@ public class RagService {
      * @return
      * @throws JsonProcessingException
      */
+    @Counted(value = "rag.chat.draft.calls", description = "Số lần chat với Draft (stream)")
     public Flux<String> chatDraft(UUID draftId, DraftChatRequestDto requestDto, Set<String> fileIds) throws JsonProcessingException {
         UUID capturedUserId = JwtUtil.getUserId();
 
@@ -733,6 +789,9 @@ public class RagService {
         StringBuilder questionForUser = new StringBuilder();
         StringBuilder draftContent = new StringBuilder();
         StringBuilder sources = new StringBuilder();
+
+        // Đo THỜI GIAN STREAM THẬT cho chat Draft (revise)
+        Timer.Sample streamSample = Timer.start(meterRegistry);
 
         return ragApiService.draftRevise(draftRagReviseRequestDto)
                 .startWith(String.format("{\"messageId\": \"%s\"}", assistantMessage.getId()))
@@ -827,7 +886,13 @@ public class RagService {
                                     objectMapper.writeValueAsString(assistantMessage));
                         }).flatMapMany(Flux::just))
                 .doOnError(e -> log.error("Error during draft chat streaming", e))
-                .doFinally(signalType -> log.info("Draft chat streaming completed with signal: {}", signalType));
+                .doFinally(signalType -> {
+                    log.info("Draft chat streaming completed with signal: {}", signalType);
+                    streamSample.stop(Timer.builder("rag.chat.draft.stream")
+                            .description("Thời gian stream chat Draft tới khi đóng")
+                            .tag("signal", signalType.name())
+                            .register(meterRegistry));
+                });
     }
 
     /**

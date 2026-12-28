@@ -57,6 +57,8 @@ import ai.repository.NoteBookSourceRepository;
 import ai.service.api.RagApiService;
 import ai.util.AiTextSanitizer;
 import ai.util.JwtUtil;
+import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.annotation.Timed;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -567,6 +569,8 @@ public class NoteBookSourceService {
      * @param source
      * @return
      */
+    @Counted(value = "notebook.source.dispatch.calls", description = "Số lần đẩy source notebook lên ingestion (kể cả thất bại)")
+    @Timed(value = "notebook.source.dispatch", description = "Thời gian đẩy source notebook lên ingestion")
     @Transactional(noRollbackFor = AppException.class)
     public NoteBookSourceResponseDto dispatchSourceForIngestion(NoteBookSourceEntity source) {
         if (source == null) {
@@ -654,6 +658,8 @@ public class NoteBookSourceService {
      * @return
      */
     @Transactional
+    @Counted(value = "notebook.source.poll.calls", description = "Số lần poll trạng thái source notebook")
+    @Timed(value = "notebook.source.poll", description = "Thời gian poll trạng thái source notebook")
     public NoteBookSourceJobStatusResponseDto pollIngestionJobStatus(UUID noteBookId, UUID sourceId) {
         NoteBookSourceEntity source = noteBookSourceRepository.findByNoteBookIdAndId(noteBookId, sourceId)
                 .orElseThrow(() -> new AppException(ApiResponseStatus.NOTEBOOK_SOURCE_NOT_EXISTS));
@@ -684,6 +690,7 @@ public class NoteBookSourceService {
      */
     @Audited(action = AuditAction.INGEST, resource = AuditResource.NOTEBOOK_SOURCE, resourceIdExpression = "#arg1", description = "Thử lại ingest source notebook: {0}")
     @Transactional(noRollbackFor = AppException.class)
+    @Counted(value = "notebook.source.retry.calls", description = "Số lần retry ingest source notebook")
     public NoteBookSourceResponseDto retrySourceIngestion(UUID noteBookId, UUID sourceId) {
         noteBookService.validateNoteBookOfUser(noteBookId, JwtUtil.getUserId());
         NoteBookSourceEntity source = getSourceEntity(noteBookId, sourceId);
@@ -736,6 +743,7 @@ public class NoteBookSourceService {
      * @return
      */
     @Transactional
+    @Counted(value = "notebook.source.callback.calls", description = "Số lần nhận callback trạng thái source notebook")
     public NoteBookSourceJobStatusResponseDto handleIngestionCallback(IngestionStatusResponseDto callbackDto) {
         if (callbackDto == null) {
             throw new AppException(ApiResponseStatus.INVALID_REQUEST_INFORMATION);
@@ -776,6 +784,7 @@ public class NoteBookSourceService {
     @Audited(action = AuditAction.UPDATE, resource = AuditResource.NOTEBOOK_SOURCE,
             resourceIdExpression = "#arg1", description = "Regenerate source guide summary: {1}")
     @Transactional
+    @Counted(value = "notebook.source.guide.regenerate.calls", description = "Số lần regenerate source-guide")
     public NoteBookSourceResponseDto regenerateSourceGuide(UUID noteBookId, UUID sourceId) {
         if (!NotebookSourceSummaryConfig.USE_RAG_SOURCE_GUIDE) {
             throw new AppException(ApiResponseStatus.NOTEBOOK_SOURCE_NOT_EXISTS);

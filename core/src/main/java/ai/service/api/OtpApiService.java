@@ -4,6 +4,8 @@ import ai.AppProperties;
 import ai.api.OtpApiCore;
 import ai.dto.outer.otp.response.OtpUserResponseDto;
 import ai.model.OtpApiResponseModel;
+import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.annotation.Timed;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -27,6 +29,8 @@ public class OtpApiService {
      * Xác thực user LDAP qua OTP Service.
      * POST /user/authLdap body: { userId, password, customerCode }
      */
+    @Counted(value = "otp.auth.calls", description = "Số lần xác thực qua OTP Service (kể cả thất bại)")
+    @Timed(value = "otp.auth", description = "Thời gian xác thực qua OTP Service")
     public OtpApiResponseModel<OtpUserResponseDto> auth(String userId, String password) {
        try {
             Map<String, Object> body = new HashMap<>();
@@ -45,6 +49,8 @@ public class OtpApiService {
      * POST /user/searchInLdap body: { search, customerCode }
      * Truyền keyword rỗng ("") để lấy tất cả (không phân trang).
      */
+    @Counted(value = "otp.search.calls", description = "Số lần tìm user LDAP qua OTP Service")
+    @Timed(value = "otp.search", description = "Thời gian tìm user LDAP qua OTP Service")
     public OtpApiResponseModel<List<OtpUserResponseDto>> searchUsers(String keyword) {
         try {
             // Nếu lấy tất cả mặc định thì keyword = "*" để tránh lỗi từ OTP Service.
