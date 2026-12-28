@@ -1,0 +1,1324 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Dữ liệu NGHIỆP VỤ đọc TRỰC TIẾP từ PostgreSQL (datasource `postgres-core`), không qua Prometheus.\n\nTrả lời các câu hỏi mà metric không trả lời được:\n  • Có bao nhiêu Topic / Notebook / Draft và tổng bao nhiêu message?\n  • Gần đây người dùng hỏi nhiều hay ít? Bot trả lời có tương ứng không?\n  • Loại hội thoại nào đang được dùng nhiều nhất?\n  • Khung giờ nào cao điểm?\n  • Chất lượng: tỉ lệ trả lời, số dislike, chủ đề nào chat sâu nhất?\n\n⚠️ Khác Prometheus: số liệu ở đây khớp 100% với DB tại thời điểm query, nhưng KHÔNG phải realtime — chỉ làm mới theo `refresh` của dashboard (1m). Muốn realtime thật phải thêm Micrometer counter vào code.\n\n⚠️ Panel thời gian phụ thuộc index `idx_message_type_created_at` (migration V37). Nếu index chưa chạy, query sẽ seq scan toàn bảng message.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "core-service"
+      ],
+      "targetBlank": false,
+      "title": "Core Service",
+      "tooltip": "Các dashboard của core-service",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "panels": [],
+      "title": "① Tổng quan dữ liệu",
+      "type": "row",
+      "description": "Các con số tuyệt đối (all-time, trừ khi ghi rõ '7 ngày'). Nguồn: bảng topic / notebook / draft / message."
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Tổng số hội thoại = Topic + Notebook + Draft. Đếm thẳng trên 3 bảng cha, KHÔNG đếm bảng nối (một hội thoại không có message vẫn tính).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (SELECT count(*) FROM public.topic)\n     + (SELECT count(*) FROM public.notebook)\n     + (SELECT count(*) FROM public.draft) AS value",
+          "refId": "A"
+        }
+      ],
+      "title": "Tổng hội thoại",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Tổng số message đã lưu (chỉ user + assistant). Message loại 'file' (tài liệu nguồn) bị loại trừ vì không phải lượt hội thoại.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS value\nFROM public.message\nWHERE type IN ('user', 'assistant')",
+          "refId": "A"
+        }
+      ],
+      "title": "Tổng messages",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Số CÂU HỎI (message type = 'user') kể từ 00:00 hôm nay.\n\nKHÔNG dùng $__timeFilter ở panel này: 'hôm nay' phải là mốc tuyệt đối, không phụ thuộc time range đang chọn (nếu dashboard để last 6h thì 'hôm nay' sẽ bị cắt còn 6h → sai nghĩa).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS value\nFROM public.message\nWHERE type = 'user'\n  AND created_at >= current_date",
+          "refId": "A"
+        }
+      ],
+      "title": "Câu hỏi hôm nay",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Số câu hỏi trong 7 ngày gần nhất (mốc tuyệt đối now() - 7d, không theo time range).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS value\nFROM public.message\nWHERE type = 'user'\n  AND created_at >= now() - interval '7 days'",
+          "refId": "A"
+        }
+      ],
+      "title": "Câu hỏi 7 ngày",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Tỉ lệ TRẢ LỜI trong 7 ngày = số assistant / số user × 100.\n\n⚠️ Ý nghĩa: ~100% là bình thường (mỗi câu hỏi có 1 câu trả lời). Thấp hơn 90% = có câu hỏi bị lỗi/dừng giữa chừng (stream đứt, RAG fail) — cần soi log Loki.\n\n⚠️ `nullif(..., 0)` chống chia cho 0 khi chưa có câu hỏi nào.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "chưa có dữ liệu"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 90
+              },
+              {
+                "color": "green",
+                "value": 98
+              }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 1,
+          "max": 110
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(\n         count(*) FILTER (WHERE type = 'assistant')::numeric\n         / nullif(count(*) FILTER (WHERE type = 'user'), 0) * 100, 1\n       ) AS value\nFROM public.message\nWHERE created_at >= now() - interval '7 days'",
+          "refId": "A"
+        }
+      ],
+      "title": "Tỉ lệ trả lời (7 ngày)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Số message bị người dùng đánh giá DISLIKE trong 7 ngày (cột `message.feedback`, giá trị do `MessageFeedbackType` ghi: 'like' / 'dislike').\n\nĐây là chỉ báo CHẤT LƯỢNG duy nhất đo được từ DB — tăng đột biến thường do đổi prompt/model.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 6,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS value\nFROM public.message\nWHERE feedback = 'dislike'\n  AND created_at >= now() - interval '7 days'",
+          "refId": "A"
+        }
+      ],
+      "title": "Dislike (7 ngày)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Số hội thoại (chủ đề) theo 3 loại.\n\n⚠️ TÁCH RIÊNG khỏi panel 'Số messages' vì barchart của Grafana CHỈ hỗ trợ MỘT trục Y — vẽ chung sẽ khiến cột chủ đề (~200) bị bẹp dí cạnh cột message (~2000). Hai panel riêng thì mỗi loại tự co giãn theo thang của nó, đọc mới rõ.\n\nMuốn xem TRỰC TIẾP cặp số này trên cùng một cột: đưa chuột vào cột — tooltip hiển thị cả 2 panel nếu chọn 'All' ở chế độ tooltip.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "fillOpacity": 85,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Số chủ đề"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "id": 7,
+      "options": {
+        "barRadius": 0,
+        "barWidth": 0.6,
+        "fullHighlight": false,
+        "groupWidth": 0.7,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xField": "entity",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'Topic'    AS entity, (SELECT count(*) FROM public.topic)    AS \"Số chủ đề\"\nUNION ALL\nSELECT 'Notebook', (SELECT count(*) FROM public.notebook)\nUNION ALL\nSELECT 'Draft',    (SELECT count(*) FROM public.draft)",
+          "refId": "A"
+        }
+      ],
+      "title": "Số chủ đề theo loại",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Tổng số message của từng loại (đếm trên bảng nối topic_messages / notebook_messages / draft_messages).\n\n⚠️ Tách riêng khỏi panel 'Số chủ đề' vì barchart chỉ có 1 trục Y (xem giải thích ở panel bên trái).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "fillOpacity": 85,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Số messages"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2CC0C"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "id": 14,
+      "options": {
+        "barRadius": 0,
+        "barWidth": 0.6,
+        "fullHighlight": false,
+        "groupWidth": 0.7,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xField": "entity",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'Topic'    AS entity, (SELECT count(*) FROM public.topic_messages)    AS \"Số messages\"\nUNION ALL\nSELECT 'Notebook', (SELECT count(*) FROM public.notebook_messages)\nUNION ALL\nSELECT 'Draft',    (SELECT count(*) FROM public.draft_messages)",
+          "refId": "A"
+        }
+      ],
+      "title": "Số messages theo loại",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Trung bình bao nhiêu message trên MỘT hội thoại, theo từng loại. Cho biết loại nào được khai thác sâu nhất (Notebook thường cao vì kéo dài nhiều phiên).\n\nCông thức: số dòng bảng nối / số dòng bảng cha. `nullif(..., 0)` chống chia cho 0 khi loại đó chưa có bản ghi nào.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "fillOpacity": 85,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 200
+              }
+            ]
+          },
+          "unit": "short",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "id": 8,
+      "options": {
+        "barRadius": 0,
+        "barWidth": 0.6,
+        "fullHighlight": false,
+        "groupWidth": 0.7,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        },
+        "xField": "entity",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'Topic' AS entity,\n       round(count(*)::numeric / nullif((SELECT count(*) FROM public.topic), 0), 1) AS \"TB message\"\nFROM public.topic_messages\nUNION ALL\nSELECT 'Notebook',\n       round(count(*)::numeric / nullif((SELECT count(*) FROM public.notebook), 0), 1)\nFROM public.notebook_messages\nUNION ALL\nSELECT 'Draft',\n       round(count(*)::numeric / nullif((SELECT count(*) FROM public.draft), 0), 1)\nFROM public.draft_messages",
+          "refId": "A"
+        }
+      ],
+      "title": "TB message / chủ đề",
+      "type": "barchart"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "id": 101,
+      "panels": [],
+      "title": "② Lượng message theo thời gian",
+      "type": "row",
+      "description": "Các panel này TÔN TRỌNG time range của dashboard. Đổi range ở góc trên phải để xem 6h / 24h / 7 ngày / 30 ngày."
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Câu hỏi của người dùng vs câu trả lời của bot, xếp chồng theo thời gian.\n\nCÁCH ĐỌC:\n  • Hai khối cao GẦN BẰNG nhau = mỗi câu hỏi đều có trả lời (bình thường).\n  • Khối user cao hơn assistant RÕ RỆT = có lượt bị lỗi/stream đứt → soi Loki.\n  • Cả hai cùng về 0 = không có ai dùng (hoặc DB/query lỗi).\n\n⚠️ Đây là STACKED BAR (không phải line) vì message là sự kiện RỜI RẠC — line sẽ vẽ đường nối giả tạo giữa các bucket trống.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 75,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 8
+      },
+      "id": 9,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.created_at, $__interval),\n  CASE m.type\n    WHEN 'user'      THEN 'Câu hỏi (user)'\n    WHEN 'assistant' THEN 'Trả lời (assistant)'\n    ELSE m.type\n  END AS metric,\n  count(*) AS value\nFROM public.message m\nWHERE $__timeFilter(m.created_at)\n  AND m.type IN ('user', 'assistant')\nGROUP BY 1, 2\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Câu hỏi vs Trả lời",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "CHỈ đếm câu hỏi (type = 'user'), tách theo Topic / Notebook / Draft.\n\nDùng để biết người dùng đang tập trung vào loại hội thoại nào. Nếu Notebook tăng mạnh trong khi Topic giảm → đội vận hành nên ưu tiên tối ưu luồng Notebook.\n\n⚠️ UNION ALL 3 bảng nối rồi mới join `message`: một message có thể thuộc nhiều hội thoại về lý thuyết, nên count là đếm THEO CẶP (entity, message), không phải số message duy nhất.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "id": 10,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "WITH pairs AS (\n  SELECT 'Topic'    AS entity, tm.message_id FROM public.topic_messages    tm\n  UNION ALL\n  SELECT 'Notebook' AS entity, nm.message_id FROM public.notebook_messages nm\n  UNION ALL\n  SELECT 'Draft'    AS entity, dm.message_id FROM public.draft_messages    dm\n)\nSELECT\n  $__timeGroupAlias(m.created_at, $__interval),\n  p.entity AS metric,\n  count(*) AS value\nFROM pairs p\nJOIN public.message m ON m.id = p.message_id\nWHERE $__timeFilter(m.created_at)\n  AND m.type = 'user'\nGROUP BY 1, 2\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Câu hỏi theo loại hội thoại",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Số HỘI THOẠI RIÊNG BIỆT có ít nhất 1 câu hỏi trong mỗi bucket thời gian (count DISTINCT conv_id, không phải count message).\n\nVÌ SAO CẦN: khác với 'số câu hỏi'. 100 câu hỏi trong 1 hội thoại = 1 người đang chat say; 100 câu hỏi rải ở 100 hội thoại = 100 người dùng mới. Panel này đo ĐỘ PHỦ NGƯỜI DÙNG, panel trên đo KHỐI LƯỢNG.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "id": 11,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "WITH pairs AS (\n  SELECT 'Topic'    AS entity, tm.topic_id    AS conv_id, tm.message_id FROM public.topic_messages    tm\n  UNION ALL\n  SELECT 'Notebook' AS entity, nm.notebook_id AS conv_id, nm.message_id FROM public.notebook_messages nm\n  UNION ALL\n  SELECT 'Draft'    AS entity, dm.draft_id    AS conv_id, dm.message_id FROM public.draft_messages    dm\n)\nSELECT\n  $__timeGroupAlias(m.created_at, $__interval),\n  p.entity AS metric,\n  count(DISTINCT p.conv_id) AS value\nFROM pairs p\nJOIN public.message m ON m.id = p.message_id\nWHERE $__timeFilter(m.created_at)\n  AND m.type = 'user'\nGROUP BY 1, 2\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Hội thoại có câu hỏi mới",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Phân bố câu hỏi theo GIỜ TRONG NGÀY (0–23, giờ server/DB). Trục X là giờ, KHÔNG phải thời gian trôi.\n\nCÁCH ĐỌC:\n  • Cột cao lúc 8–11h và 14–17h = giờ làm việc (bình thường với app nội bộ).\n  • Cột cao bất thường lúc 1–4h sáng = có thể job/crawler hoặc người dùng nước ngoài.\n\n⚠️ Panel này VẪN lọc theo time range của dashboard (ví dụ chọn 7 ngày để có mẫu đủ lớn), nhưng nhóm theo `extract(hour ...)` nên chỉ ra 24 cột cố định — số giờ không quan trọng, độ cao mới là thông tin.\n⚠️ Chọn range quá ngắn (1h) thì panel gần như vô nghĩa (chỉ 1 cột có dữ liệu).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "fillOpacity": 85,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 8
+      },
+      "id": 12,
+      "options": {
+        "barRadius": 0,
+        "barWidth": 0.8,
+        "fullHighlight": false,
+        "groupWidth": 0.7,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        },
+        "xField": "Giờ",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  extract(hour FROM m.created_at)::int         AS \"Giờ\",\n  count(*) FILTER (WHERE m.type = 'user')      AS \"Câu hỏi\",\n  count(*) FILTER (WHERE m.type = 'assistant') AS \"Trả lời\"\nFROM public.message m\nWHERE $__timeFilter(m.created_at)\nGROUP BY 1\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Phân bố theo giờ trong ngày",
+      "type": "barchart"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "id": 102,
+      "panels": [],
+      "title": "③ Chi tiết",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres-core"
+      },
+      "description": "Top 20 hội thoại có nhiều message nhất (all-time, không phụ thuộc time range).\n\nDùng để tìm 'hội thoại nóng' cần soi chất lượng: nếu một hội thoại có hàng trăm message nhưng tỉ lệ trả lời thấp hoặc dislike cao → đó là chỗ prompt/model đang hỏng.\n\nCột 'Hoạt động cuối' rỗng nghĩa là hội thoại chưa có message nào (không thể xảy ra ở đây vì đã join message, nhưng giữ cho rõ).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hoạt động cuối"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tên chủ đề"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 11
+      },
+      "id": 13,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "enablePagination": true,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Câu hỏi"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres-core"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH pairs AS (\n  SELECT 'Topic'    AS entity, tm.topic_id    AS conv_id, tm.message_id FROM public.topic_messages    tm\n  UNION ALL\n  SELECT 'Notebook' AS entity, nm.notebook_id AS conv_id, nm.message_id FROM public.notebook_messages nm\n  UNION ALL\n  SELECT 'Draft'    AS entity, dm.draft_id    AS conv_id, dm.message_id FROM public.draft_messages    dm\n),\nnames AS (\n  SELECT 'Topic'    AS entity, id AS conv_id, title FROM public.topic\n  UNION ALL\n  SELECT 'Notebook' AS entity, id, title FROM public.notebook\n  UNION ALL\n  SELECT 'Draft'    AS entity, id, title FROM public.draft\n)\nSELECT n.entity                                          AS \"Loại\",\n       n.title                                           AS \"Tên chủ đề\",\n       count(*) FILTER (WHERE m.type = 'user')           AS \"Câu hỏi\",\n       count(*) FILTER (WHERE m.type = 'assistant')      AS \"Trả lời\",\n       max(m.created_at)                                 AS \"Hoạt động cuối\"\nFROM pairs p\nJOIN public.message m ON m.id = p.message_id\nJOIN names n ON n.entity = p.entity AND n.conv_id = p.conv_id\nGROUP BY n.entity, n.title\nORDER BY 3 DESC\nLIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 20 hội thoại nhiều message nhất",
+      "type": "table"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+    "core-service",
+    "business",
+    "postgres",
+    "data"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Business Data — core-service (PostgreSQL)",
+  "uid": "core-service-data",
+  "version": 2,
+  "weekStart": ""
+}
