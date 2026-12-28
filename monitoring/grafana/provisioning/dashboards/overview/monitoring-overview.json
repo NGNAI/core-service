@@ -1,0 +1,892 @@
+{
+  "annotations": { "list": [] },
+  "description": "Trang tổng quan toàn hệ thống monitoring. Tầng 1 = sức khoẻ hạ tầng (click để drill-down). Tầng 2 = log & nghiệp vụ (Loki + business metrics). Tầng 3 = điều hướng. Tầng 4 = UP/DOWN đa máy chủ + alert. Tầng 5 = danh sách tự động.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": ["core-service"],
+      "targetBlank": false,
+      "title": "Core Service",
+      "tooltip": "Các dashboard của core-service",
+      "type": "dashboards",
+      "url": ""
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "title": "Blackbox UP/DOWN",
+      "tooltip": "Tình trạng up/down các dịch vụ trên nhiều máy chủ",
+      "type": "link",
+      "url": "/d/blackbox-targets"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "title": "Alerting",
+      "tooltip": "Alert đang firing, luật, notification",
+      "type": "link",
+      "url": "/d/core-service-alerting"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "title": "Alertmanager",
+      "tooltip": "Giao diện Alertmanager (silence, route)",
+      "type": "link",
+      "url": "http://localhost:9093"
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "panels": [],
+      "title": "① Sức khoẻ hạ tầng — click ô để xem chi tiết",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số target đang DOWN (probe_success = 0).\n\nCLICK vào ô để mở dashboard Blackbox, giữ nguyên time range đang xem.\n\nNếu ô này > 0 nhưng alert chưa firing: alert cần 2 phút mới bắn (for: 2m).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Blackbox UP/DOWN",
+              "url": "/d/blackbox-targets?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 1 },
+      "id": 101,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "count(probe_success == 0) or vector(0)",
+          "instant": true,
+          "legendFormat": "DOWN",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Target DOWN",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Tổng số alert đang FIRING (mọi severity).\n\nCLICK để mở dashboard Alerting — xem rule, thời điểm bắt đầu, link silence.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Alerting",
+              "url": "/d/core-service-alerting?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 1 },
+      "id": 102,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "instant": true,
+          "legendFormat": "firing",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Alert firing",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số target đang UP (probe_success = 1).\n\nSo sánh với tổng target khai báo trong monitoring/prometheus/targets/servers.yml.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Blackbox UP/DOWN",
+              "url": "/d/blackbox-targets?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 1 },
+      "id": 103,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "count(probe_success == 1) or vector(0)",
+          "instant": true,
+          "legendFormat": "UP",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Service UP",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Tỷ lệ HTTP 5xx trong 5 phút gần nhất.\n\nNgưỡng alert: 5% (CoreServiceHighErrorRate).\n\nÔ hiện 'chưa có request' khi app không nhận request nào — không phải lỗi.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem JVM / HTTP dashboard",
+              "url": "/d/spring-boot-core?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0%" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 2 },
+              { "color": "red", "value": 5 }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "n/a"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 1 },
+      "id": 104,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.0001) * 100",
+          "instant": true,
+          "legendFormat": "5xx",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "HTTP 5xx",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Latency p95 của HTTP request trong 5 phút.\n\nNgưỡng alert: 2 giây (CoreServiceHighLatencyP95).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem JVM / HTTP dashboard",
+              "url": "/d/spring-boot-core?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 2 }
+            ]
+          },
+          "unit": "s",
+          "decimals": 3,
+          "noValue": "n/a"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 1 },
+      "id": 105,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[5m])) by (le))",
+          "instant": true,
+          "legendFormat": "p95",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Latency p95",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Tỷ lệ JVM heap đang dùng.\n\nNgưỡng alert: 85% (CoreServiceHighHeapUsage).\n\nÔ hiện 'app tắt' khi Prometheus không scrape được app.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem JVM dashboard",
+              "url": "/d/spring-boot-core?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 70 },
+              { "color": "red", "value": 85 }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "n/a"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 1 },
+      "id": 106,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(jvm_memory_used_bytes{area=\"heap\"}) / sum(jvm_memory_max_bytes{area=\"heap\"}) * 100",
+          "instant": true,
+          "legendFormat": "heap",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Heap JVM",
+      "type": "stat"
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 6 },
+      "id": 140,
+      "panels": [],
+      "title": "② Log (Loki) & nghiệp vụ — click ô để xem chi tiết",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Số dòng log mức ERROR trong khoảng thời gian đang xem (đếm từ Loki, label `level`).\n\nCLICK để mở dashboard Audit Security (nơi có log chi tiết + thống kê theo level).\n\n⚠️ Log ERROR thường đi kèm 5xx hoặc exception — nếu ô này tăng đột biến, kiểm tra dashboard JVM và Audit.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Audit Security",
+              "url": "/d/core-service-audit?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 20 }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 7 },
+      "id": 141,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"NGN AI core\", level=\"ERROR\"} [$__range])) or vector(0)",
+          "instant": true,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Log ERROR",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Số dòng log mức WARN trong khoảng thời gian đang xem.\n\nWARN bao gồm: health check thất bại, retry ingestion, callback lỗi, RAG chậm... Là chỉ báo sớm trước khi thành ERROR.\n\nCLICK để xem log chi tiết trong dashboard Audit Security.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Audit Security",
+              "url": "/d/core-service-audit?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 10 },
+              { "color": "red", "value": 100 }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 7 },
+      "id": 142,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"NGN AI core\", level=\"WARN\"} [$__range])) or vector(0)",
+          "instant": true,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Log WARN",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số lần đăng nhập THẤT BẠI trong 5 phút gần nhất.\n\nNgưỡng alert: > 3 lần / 5 phút (CoreServiceLoginFailureBurst).\n\nCLICK để xem ai fail, từ IP nào (dashboard Audit).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem ai đăng nhập thất bại",
+              "url": "/d/core-service-audit?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 7 },
+      "id": 143,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(increase(auth_login_attempts_total{result=\"failure\"}[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "fail/5m",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Login thất bại",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số lượt chat RAG (Topic) trong 5 phút — chỉ báo mức độ sử dụng.\n\nCLICK để xem chi tiết latency stream, lỗi, cancel (dashboard Business).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Business Metrics",
+              "url": "/d/core-service-business?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "blue", "value": null }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 7 },
+      "id": 144,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(increase(rag_chat_topic_calls_total[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "chat/5m",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Chat RAG",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số lần upload file lên ingestion/RAG THẤT BẠI trong 5 phút.\n\nNgưỡng alert: > 2 lần / 5 phút (CoreServiceRagUploadFailing).\n\nNguyên nhân thường gặp: ingestion service down, timeout, file không hợp lệ.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Business Metrics",
+              "url": "/d/core-service-business?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 2 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 7 },
+      "id": 145,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(increase(ingestion_upload_rag_calls_total{result=\"failure\"}[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "fail/5m",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Ingestion lỗi",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Số lần xác thực OTP THẤT BẠI trong 5 phút.\n\nNgưỡng alert: > 3 lần / 5 phút (CoreServiceOtpAuthFailing).\n\nOTP dùng cho login LDAP — lỗi ở đây nghĩa là user LDAP không đăng nhập được.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Business Metrics",
+              "url": "/d/core-service-business?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "green", "index": 0, "text": "0 — OK" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 7 },
+      "id": 146,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "text": { "valueSize": 22, "titleSize": 12 },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "sum(increase(otp_auth_calls_total{result=\"failure\"}[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "fail/5m",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "OTP lỗi",
+      "type": "stat"
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 12 },
+      "id": 110,
+      "panels": [],
+      "title": "③ Điều hướng — các dashboard chi tiết",
+      "type": "row"
+    },
+    {
+      "description": "Mô tả từng dashboard để biết khi nào cần mở cái nào.\n\nBảng dùng HTML với width:100% (cần GF_PANELS_DISABLE_SANITIZE_HTML=true). Link giữ time range HIỆN TẠI nhờ tham số ${__url_time_range}; nếu muốn mở ở time range mặc định của dashboard thì bấm menu Core Service ở góc phải trên.",
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 13 },
+      "id": 111,
+      "options": {
+        "code": { "language": "plaintext", "showLineNumbers": false, "showMiniMap": false },
+        "content": "<table style=\"width:100%;border-collapse:collapse;font-size:13px\">\n<tr style=\"border-bottom:2px solid rgba(204,204,220,0.25)\">\n  <th style=\"text-align:left;padding:8px 10px;width:22%\">Dashboard</th>\n  <th style=\"text-align:left;padding:8px 10px;width:26%\">Khi nào mở</th>\n  <th style=\"text-align:left;padding:8px 10px\">Nội dung chính</th>\n</tr>\n<tr style=\"border-bottom:1px solid rgba(204,204,220,0.12)\">\n  <td style=\"padding:9px 10px\"><a href=\"/d/spring-boot-core?${__url_time_range}\">🖥️ <b>JVM / Spring Boot</b></a></td>\n  <td style=\"padding:9px 10px\">App chậm, 5xx cao, nghi OOM</td>\n  <td style=\"padding:9px 10px\">Heap, thread, GC, HTTP latency, connection pool</td>\n</tr>\n<tr style=\"border-bottom:1px solid rgba(204,204,220,0.12)\">\n  <td style=\"padding:9px 10px\"><a href=\"/d/core-service-business?${__url_time_range}\">📊 <b>Business Metrics</b></a></td>\n  <td style=\"padding:9px 10px\">Nghi lỗi nghiệp vụ</td>\n  <td style=\"padding:9px 10px\">Login, RAG chat (p95/lỗi/cancel), ingestion retry, OTP</td>\n</tr>\n<tr style=\"border-bottom:1px solid rgba(204,204,220,0.12)\">\n  <td style=\"padding:9px 10px\"><a href=\"/d/core-service-alerting?${__url_time_range}\">🔔 <b>Alerting</b></a></td>\n  <td style=\"padding:9px 10px\">Có mail alert, cần silence</td>\n  <td style=\"padding:9px 10px\">Alert firing/pending, rule, notification, queue</td>\n</tr>\n<tr style=\"border-bottom:1px solid rgba(204,204,220,0.12)\">\n  <td style=\"padding:9px 10px\"><a href=\"/d/core-service-audit?${__url_time_range}\">🔐 <b>Audit Security</b></a></td>\n  <td style=\"padding:9px 10px\">Nghi brute-force, cần điều tra user/IP</td>\n  <td style=\"padding:9px 10px\">Login fail theo user/IP, log chi tiết từ Loki</td>\n</tr>\n<tr>\n  <td style=\"padding:9px 10px\"><a href=\"/d/blackbox-targets?${__url_time_range}\">🌐 <b>Blackbox UP/DOWN</b></a></td>\n  <td style=\"padding:9px 10px\">Service down, cần xem timeline</td>\n  <td style=\"padding:9px 10px\">Timeline UP/DOWN mọi service đa máy chủ</td>\n</tr>\n</table>\n<p style=\"margin-top:10px;color:rgba(204,204,220,0.65);font-size:12px\">💡 Mẹo: các ô số liệu ở tầng ① và ② đã click được — bấm thẳng vào ô để nhảy đúng dashboard + giữ time range. Link trong bảng này cũng giữ time range hiện tại.</p>",
+        "mode": "html"
+      },
+      "title": "Dashboard chi tiết",
+      "type": "text"
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "id": 120,
+      "panels": [],
+      "title": "④ Tình trạng từng service & alert đang hoạt động",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Timeline UP/DOWN của MỌI target trong monitoring/prometheus/targets/servers.yml.\n\nXanh = UP, đỏ = DOWN, KHOẢNG TRỐNG = không có dữ liệu (blackbox/Prometheus restart — KHÔNG phải service chết).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "custom": { "fillOpacity": 90, "lineWidth": 0, "spanNulls": false },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem chi tiết trong dashboard Blackbox",
+              "url": "/d/blackbox-targets?${__url_time_range}"
+            }
+          ],
+          "mappings": [
+            { "options": { "0": { "color": "red", "index": 0, "text": "DOWN" } }, "type": "value" },
+            { "options": { "1": { "color": "green", "index": 1, "text": "UP" } }, "type": "value" }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "id": 121,
+      "options": {
+        "alignValue": "center",
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": false },
+        "mergeValues": true,
+        "rowHeight": 0.85,
+        "showValue": "auto",
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "min by (server, service) (probe_success)",
+          "legendFormat": "{{server}} / {{service}}",
+          "refId": "A"
+        }
+      ],
+      "title": "UP / DOWN — tất cả dịch vụ",
+      "type": "state-timeline"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Alert đang FIRING hoặc PENDING, kèm severity và service.\n\nBảng trống nghĩa là không có gì bất thường.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false },
+          "links": [
+            {
+              "targetBlank": false,
+              "title": "Xem dashboard Alerting",
+              "url": "/d/core-service-alerting?${__url_time_range}"
+            }
+          ],
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "id": 122,
+      "options": {
+        "cellHeight": "sm",
+        "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
+        "showHeader": true,
+        "sortBy": [{ "desc": false, "displayName": "Alert" }]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "editorMode": "code",
+          "expr": "ALERTS{alertstate=~\"firing|pending\"}",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Alert đang hoạt động",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true, "__name__": true },
+            "indexByName": {
+              "Value": 4,
+              "alertname": 0,
+              "alertstate": 1,
+              "severity": 2,
+              "service": 3
+            },
+            "renameByName": {
+              "Value": "count",
+              "alertname": "Alert",
+              "alertstate": "State",
+              "service": "Service",
+              "severity": "Severity"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
+      "id": 130,
+      "panels": [],
+      "title": "⑤ Tất cả dashboard (tự động)",
+      "type": "row"
+    },
+    {
+      "description": "Danh sách TỰ ĐỘNG mọi dashboard có tag `core-service` — kể cả dashboard thêm sau này. Khác với bảng ở tầng ③ (viết tay, có mô tả), panel này đảm bảo không bỏ sót.",
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 33 },
+      "id": 131,
+      "options": {
+        "folderId": null,
+        "includeVars": true,
+        "keepTime": true,
+        "maxItems": 12,
+        "query": "core-service",
+        "showHeadings": true,
+        "showRecentlyViewed": false,
+        "showSearch": true,
+        "showStarred": false,
+        "tags": ["core-service"],
+        "tagsMode": "any"
+      },
+      "title": "Dashboard gắn tag core-service",
+      "type": "dashlist"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": ["overview", "core-service", "monitoring"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Monitoring Overview",
+  "uid": "monitoring-overview",
+  "version": 1,
+  "weekStart": ""
+}

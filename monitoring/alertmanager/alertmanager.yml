@@ -1,43 +1,182 @@
-# Alertmanager config — nhận alert từ Prometheus và gửi notification
-# Hiện cấu hình "null receiver" (không gửi đi đâu, chỉ giữ state + UI ở :9093).
-# Khi cần email/Slack/telegram, thêm receivers tương ứng bên dưới.
+# ============================================================================
+# Alertmanager config — nhận alert từ Prometheus và gửi EMAIL qua Gmail SMTP
+# ============================================================================
+# LUỒNG:
+#   Prometheus (rule monitoring/prometheus/rules/core-service.yml)
+#        │ alert
+#        ▼
+#   Alertmanager :9093
+#        │ SMTP STARTTLS (smtp.gmail.com:587)
+#        ▼
+#   Hộp thư Gmail (SMTP_TO)
+#
+# ────────────────────────────────────────────────────────────────────────────
+# ⚠️ PASSWORD ĐƯỢC TIÊM LÚC KHỞI ĐỘNG, KHÔNG HARDCODE
+# ────────────────────────────────────────────────────────────────────────────
+# Alertmanager KHÔNG hỗ trợ `--config.expand-env` (đã kiểm chứng bằng cách chạy
+# `alertmanager --config.expand-env` -> "unknown long flag"). Vì vậy file này
+# dùng PLACEHOLDER dạng __TEN__ và được thay bằng `sed` ở entrypoint của
+# container (xem service `alertmanager` trong docker-compose.yml).
+#
+# Giá trị thật nằm trong `monitoring/.env` (đã .gitignore):
+#   SMTP_SMARTHOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, SMTP_TO
+#
+# => File này CHỈ chứa placeholder, COMMIT ĐƯỢC, không lộ mật khẩu.
+# ============================================================================
 global:
   resolve_timeout: 5m
+  # Gmail dùng STARTTLS trên cổng 587 -> BẮT BUỘC true.
+  # (Mailpit local trước đây để false vì không có TLS.)
+  smtp_require_tls: true
 
 route:
-  # Route mặc định: gom nhóm theo alertname + severity
+  # Route mặc định: gom nhóm theo alertname + severity + service
   receiver: "default"
-  group_by: ["alertname", "severity"]
+  group_by: ["alertname", "severity", "service"]
+  # Chờ 30s gom các alert cùng nhóm rồi mới gửi (tránh spam từng mail lẻ)
   group_wait: 30s
+  # Nhóm đã gửi rồi mà có alert mới cùng nhóm -> gửi lại sau 5m
   group_interval: 5m
+  # Alert vẫn firing mà không đổi -> nhắc lại mỗi 4h
   repeat_interval: 4h
+
   routes:
-    # Alert critical → receiver riêng (để sau này cấu hình priority cao)
-    - match:
-        severity: critical
+    # ── Alert critical: gửi nhanh hơn (chờ 10s thay vì 30s) ────────────────
+    # Dùng `matchers` (cú pháp mới); `match` cũ đã deprecated.
+    - matchers:
+        - severity="critical"
       receiver: "critical"
+      group_wait: 10s
+      repeat_interval: 1h
+
+    # ── Alert warning: nhắc lại thưa hơn ─────────────────────────────────
+    - matchers:
+        - severity="warning"
+      receiver: "default"
+      repeat_interval: 4h
 
 receivers:
+  # ── Receiver mặc định (warning + không có severity) ──────────────────────
   - name: "default"
-    # TODO: thêm khi cần, ví dụ email:
-    # email_configs:
-    #   - to: "ops@example.com"
-    #     from: "alertmanager@example.com"
-    #     smarthost: "smtp.example.com:587"
-    #     auth_username: "alertmanager@example.com"
-    #     auth_password: "${SMTP_PASSWORD}"
+    email_configs:
+      - to: "__SMTP_TO__"
+        from: "__SMTP_FROM__"
+        smarthost: "__SMTP_SMARTHOST__"
+        auth_username: "__SMTP_USER__"
+        auth_password: "__SMTP_PASSWORD__"
+        require_tls: true
+        # Gửi thêm mail khi alert đã hết (resolved) -> thấy rõ vòng đời alert
+        send_resolved: true
+        headers:
+          Subject: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }} ({{ .Alerts | len }} alert)'
+        html: |
+          {{ range .Alerts }}
+          <h3>[{{ .Status | toUpper }}] {{ .Labels.alertname }}</h3>
+          <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">
+            <tr><td><b>Severity</b></td><td>{{ .Labels.severity }}</td></tr>
+            <tr><td><b>Service</b></td><td>{{ .Labels.service }}</td></tr>
+            <tr><td><b>Summary</b></td><td>{{ .Annotations.summary }}</td></tr>
+            <tr><td><b>Description</b></td><td>{{ .Annotations.description }}</td></tr>
+            <tr><td><b>Started</b></td><td>{{ .StartsAt }}</td></tr>
+            {{- if not .EndsAt.IsZero }}
+            <tr><td><b>Ended</b></td><td>{{ .EndsAt }}</td></tr>
+            {{- end }}
+          </table>
+          {{ end }}
+          <p style="color:#888">
+            Alertmanager &mdash; {{ .ExternalURL }}<br/>
+            Xem trong Grafana:
+            <a href="http://localhost:3000/d/core-service-alerting">dashboard Alerting</a>
+          </p>
 
+  # ── Receiver cho alert CRITICAL ──────────────────────────────────────────
   - name: "critical"
-    # TODO: thêm khi cần, ví dụ Slack:
-    # slack_configs:
-    #   - api_url: "${SLACK_WEBHOOK_URL}"
-    #     channel: "#alerts"
-    #     title: "[CRITICAL] {{ .GroupLabels.alertname }}"
+    email_configs:
+      - to: "__SMTP_TO__"
+        from: "__SMTP_FROM__"
+        smarthost: "__SMTP_SMARTHOST__"
+        auth_username: "__SMTP_USER__"
+        auth_password: "__SMTP_PASSWORD__"
+        require_tls: true
+        send_resolved: true
+        headers:
+          # Prefix [CRITICAL] để dễ lọc trong hộp thư
+          Subject: '[CRITICAL] {{ .GroupLabels.alertname }} ({{ .Alerts | len }} alert)'
+        html: |
+          <h2 style="color:#d32f2f">[CRITICAL] {{ .GroupLabels.alertname }}</h2>
+          {{ range .Alerts }}
+          <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;margin-bottom:12px">
+            <tr><td><b>Status</b></td><td>{{ .Status | toUpper }}</td></tr>
+            <tr><td><b>Summary</b></td><td>{{ .Annotations.summary }}</td></tr>
+            <tr><td><b>Description</b></td><td>{{ .Annotations.description }}</td></tr>
+            <tr><td><b>Started</b></td><td>{{ .StartsAt }}</td></tr>
+            {{- if not .EndsAt.IsZero }}
+            <tr><td><b>Ended</b></td><td>{{ .EndsAt }}</td></tr>
+            {{- end }}
+          </table>
+          {{ end }}
+          <p>
+            <a href="http://localhost:9093/#/alerts">Mở Alertmanager</a> |
+            <a href="http://localhost:3000/d/core-service-alerting">Mở Grafana dashboard</a>
+          </p>
 
-# Inhibit rules: khi app DOWN, tắt các alert phụ (5xx, latency, heap) để không spam
+    # Muốn gửi thêm Slack? Bỏ comment và đặt webhook thật:
+    # slack_configs:
+    #   - api_url: "__SLACK_WEBHOOK__"
+    #     channel: "#alerts"
+    #     send_resolved: true
+    #     title: '[CRITICAL] {{ .GroupLabels.alertname }}'
+
+# Inhibit rules: khi service DOWN, tắt các alert phụ (5xx, latency, heap) để
+# không spam. Service chết thì mọi metric khác đều vô nghĩa -> chỉ cần 1 mail.
+#
+# ⚠️ NGUỒN ĐÃ THAY ĐỔI: trước đây source là alertname="CoreServiceDown"
+#    (alert đó đã bị xoá khi chuyển sang blackbox_exporter — xem
+#    monitoring/prometheus/rules/blackbox.yml). Nếu không sửa, inhibit rule
+#    sẽ KHÔNG BAO GIỜ match và bạn sẽ nhận cả loạt mail trùng mỗi lần app chết.
+#
+# Dùng target_matchers regex và equal=["service"] (KHÔNG đưa alertname vào
+# equal, nếu không rule sẽ tự inhibit chính nó và không có tác dụng).
 inhibit_rules:
-  - source_match:
-      alertname: CoreServiceDown
-    target_match_re:
-      alertname: CoreService.*
+  # ── Service DOWN (blackbox phát hiện) → tắt alert phụ của cùng service ──
+  - source_matchers:
+      - alertname="BlackboxTargetDown"
+    target_matchers:
+      - alertname=~"CoreService.+"          # 5xx, latency, heap, login, RAG...
     equal: ["service"]
+
+  # ── HTTP lỗi nhưng port mở → tắt latency/5xx (không còn giá trị chẩn đoán) ──
+  # Giữ lại chính alert này để vẫn thấy dấu hiệu "app chạy nhưng không phục vụ".
+  - source_matchers:
+      - alertname="BlackboxHttpDownPortOpen"
+    target_matchers:
+      - alertname=~"CoreServiceHighErrorRate|CoreServiceHighLatencyP95"
+    equal: ["service"]
+
+  # ── Exporter chết → tắt MỌI alert dựa trên probe (dữ liệu đã mất) ────────
+  # Không dùng equal=["service"] vì exporter không phụ trách 1 service cụ thể.
+  # Khi exporter chết, probe_success biến mất (không thành 0) nên hầu như không
+  # alert nào firing — rule này chỉ để chắc chắn không có mail rác từ target
+  # cuối cùng còn sót lại trước khi exporter chết.
+  - source_matchers:
+      - alertname="BlackboxExporterDown"
+    target_matchers:
+      - alertname=~"BlackboxTargetDown|BlackboxHttpDownPortOpen"
+
+
+# ============================================================================
+# GHI CHÚ PRODUCTION: dùng file secret thay vì password trong config
+# ============================================================================
+# Nếu KHÔNG muốn password nằm trong config (kể cả khi được thay lúc start),
+# Alertmanager hỗ trợ đọc password từ FILE:
+#
+#   email_configs:
+#     - to: "ops@example.com"
+#       from: "alert@example.com"
+#       smarthost: "smtp.gmail.com:587"
+#       auth_username: "alert@example.com"
+#       auth_password_file: "/etc/alertmanager/secrets/smtp_password"
+#       require_tls: true
+#
+# Khi đó mount secret vào container (Docker secret / K8s Secret / Vault Agent)
+# và KHÔNG truyền password qua biến môi trường nữa.

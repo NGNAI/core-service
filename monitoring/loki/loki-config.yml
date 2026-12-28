@@ -1,46 +1,209 @@
-# Loki configuration (dev - no auth)
-#Reference: https://grafana.com/docs/loki/latest/configuration/
+# ============================================================================
+# Loki configuration — chuẩn Loki 3.x (đã verify bằng `-verify-config` với 3.7.6)
+# ============================================================================
+# Chạy:     docker compose -f monitoring/docker-compose.yml up -d loki
+# Valid:    docker run --rm -v "$PWD/monitoring/loki/loki-config.yml:/etc/loki/t.yml:ro" \
+#             --entrypoint /usr/bin/loki grafana/loki:3.7.6 \
+#             "-config.file=/etc/loki/t.yml" "-verify-config"
+# Ready:    curl http://localhost:3100/ready
+#
+# ────────────────────────────────────────────────────────────────────────────
+# SO VỚI CONFIG CŨ (legacy boltdb-shipper) — các thay đổi chính
+# ────────────────────────────────────────────────────────────────────────────
+#   1. store: boltdb-shipper  →  store: tsdb          (period GHI mới)
+#   2. schema: v11            →  schema: v13
+#   3. Bỏ `ingester.lifecycler.*` (ring chuyển sang `common.ring` +
+#      `common.instance_addr` + `common.replication_factor`)
+#   4. Thêm block `ruler` + `compactor` + `analytics`
+#   5. `storage_config.boltdb_shipper`: BỎ field `shared_store`
+#      (Loki 3.x đã xoá khỏi `boltdb.IndexCfg` — verify-config sẽ báo lỗi nếu còn)
+#   6. `chunk_idle_period` / `chunk_block_size` / `chunk_retain_period` /
+#      `chunk_encoding` PHẢI nằm dưới **ingester** (verify-config báo
+#      "field ... not found in type validation.plain" nếu đặt ở limits_config)
+#   7. `limits_config.retention_period` BẮT BUỘC khai báo khi
+#      `compactor.retention_enabled: true`
+#
+# ⚠️ VÌ SAO `boltdb-shipper` LÀ VẤN ĐỀ:
+#    - Loki 3.x chuyển hẳn sang TSDB index; boltdb-shipper chỉ còn để ĐỌC dữ
+#      liệu cũ (backward-compat), không nhận ghi mới.
+#    - Index kiểu cũ tốn RAM hơn, query chậm hơn, có thể bị bỏ hẳn ở Loki 4.x.
+#
+# 🔴 BẪY QUAN TRỌNG NHẤT — 2 SCHEMA PHẢI DÙNG PREFIX KHÁC NHAU:
+#    Tên table index = `<prefix><periodNumber>`. Nếu cả 2 schema cùng prefix
+#    `index_` và cùng period 24h thì CÙNG NGÀY sinh CÙNG tên table
+#    (`index_20804`) nhưng format khác nhau (boltdb vs tsdb) → Loki báo:
+#      "invalid tsdb path: /loki/tsdb-cache/index_20804/compactor-..."
+#      "failed to initialize table, cleaning it up"
+#    => Đã dùng `index_` (cũ) và `tsdb_index_` (mới). ĐÃ verify: 0 lỗi.
+#
+# 🔴 THỨ TỰ SCHEMA: `from` phải TĂNG DẦN (cũ → mới), nếu không Loki báo:
+#      "from time in schemas must be distinct and in increasing order"
+#
+# 📌 MIGRATION DỮ LIỆU — đã chọn phương án an toàn:
+#    (A) GIỮ dữ liệu cũ: khai báo CẢ HAI schema period (đang dùng) — Loki đọc
+#        được data cũ + ghi mới bằng v13. ĐÃ VERIFY: dữ liệu 16/12 vẫn query được.
+#    (B) XOÁ dữ liệu cũ: `docker compose down -v` (mất toàn bộ log đã thu).
+# ============================================================================
 
 auth_enabled: false
 
 server:
   http_listen_port: 3100
   grpc_listen_port: 9096
+  # Tăng giới hạn body: log có thể chứa payload lớn (stack trace, JSON dài)
+  grpc_server_max_recv_msg_size: 10485760   # 10MB
+  grpc_server_max_send_msg_size: 10485760   # 10MB
   log_level: info
 
-ingester:
-  wal:
-    enabled: false
-  lifecycler:
-    address: 127.0.0.1
-    ring:
-      kvstore:
-        store: inmemory
-      replication_factor: 1
-    final_sleep: 0s
-  chunk_idle_period: 5m
-  chunk_block_size: 262144
-  chunk_encoding: snappy
-  chunk_retain_period: 1m
+# ============================================================================
+# COMMON — cấu hình chia sẻ (Loki 3.x yêu cầu block này)
+# ============================================================================
+common:
+  path_prefix: /loki
+  # Địa chỉ dùng trong ring (single-binary mode). Thay `localhost` bằng
+  # hostname container nếu chạy chế độ microservices.
+  instance_addr: 127.0.0.1
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
 
+# ============================================================================
+# SCHEMA — TSDB + v13 (chuẩn Loki 3.x)
+# ============================================================================
 schema_config:
   configs:
+    # ⚠️ THỨ TỰ BẮT BUỘC: `from` phải TĂNG DẦN (cũ → mới).
+    # Loki validate: "from time in schemas must be distinct and in increasing order"
+
+    # ── Period CŨ: boltdb-shipper v11 (CHỈ ĐỂ ĐỌC dữ liệu đã có) ───────────
+    # ⚠️ BẮT BUỘC nếu muốn xem lại log trước ngày 2026-12-17.
+    #    Không có block này → query cũ trả rỗng/404 index not found.
+    #    BỎ block này (và chạy `down -v`) nếu chấp nhận mất dữ liệu cũ.
+    #
+    # 🔴 prefix PHẢI KHÁC prefix của period mới. Lý do: tên table index được
+    #    tính từ `<prefix><periodNumber>` (vd index_20804). Nếu 2 schema cùng
+    #    prefix + cùng period 24h thì CÙNG NGÀY sẽ sinh CÙNG tên table, nhưng
+    #    format index khác nhau (boltdb vs tsdb) → Loki báo:
+    #      "invalid tsdb path: /loki/tsdb-cache/index_20804/compactor-..."
+    #    Dùng prefix riêng cho mỗi schema để tránh đụng tên.
     - from: 2024-01-01
       store: boltdb-shipper
       object_store: filesystem
       schema: v11
       index:
-        prefix: index_
+        prefix: index_          # schema CŨ giữ prefix gốc (khớp dữ liệu đã có)
         period: 24h
 
+    # ── Period MỚI: TSDB v13 (dùng để GHI log mới) ──────────────────────────
+    - from: 2026-12-17      # ngày áp dụng (phải >= ngày trong dữ liệu cũ)
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: tsdb_index_     # ✅ PREFIX RIÊNG — tránh trùng table với v11
+        period: 24h
+
+# ============================================================================
+# STORAGE — nơi lưu chunk + index
+# ============================================================================
 storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+  # Giữ cấu hình boltdb-shipper để ĐỌC period cũ ở trên.
+  # ⚠️ Loki 3.x KHÔNG còn field `shared_store` (bị bỏ khỏi IndexCfg).
+  boltdb_shipper:
+    active_index_directory: /loki/boltdb-shipper-active
+    cache_location: /loki/boltdb-shipper-cache
+    cache_ttl: 24h
   filesystem:
     directory: /loki/chunks
 
-common:
-  path_prefix: /loki
+# ============================================================================
+# INGESTER — Loki 3.x: chunk_* nằm Ở ĐÂY (không thuộc limits_config)
+# ============================================================================
+ingester:
+  wal:
+    enabled: true
+    dir: /loki/wal
+  # ── Chunk tuning (đã verify: Loki 3.7.6 yêu cầu các field này ở ingester) ──
+  # Flush chunk sau 5 phút không có log mới
+  chunk_idle_period: 5m
+  # Kích thước block chunk (256KB)
+  chunk_block_size: 262144
+  # Giữ chunk trong RAM 1 phút sau khi flush
+  chunk_retain_period: 1m
+  chunk_encoding: snappy
 
+# ============================================================================
+# LIMITS — các giới hạn ingest & query
+# ============================================================================
 limits_config:
+  # Chặn log quá cũ (mặc định 7 ngày) — tránh ingest dữ liệu lịch sử vô tình
   reject_old_samples: true
   reject_old_samples_max_age: 168h
+  # Không cho phép label metadata có cấu trúc (giảm phức tạp)
   allow_structured_metadata: false
+  # Số stream tối đa mỗi user — chặn cardinality explosion
+  max_streams_per_user: 10000
+  # Số series tối đa 1 query trả về
+  max_query_series: 5000
+  # Kích thước tối đa 1 dòng log (bảo vệ khỏi log khổng lồ)
+  max_line_size: 262144
+  # ⚠️ BẮT BUỘC khai báo retention_period khi compactor.retention_enabled=true,
+  #    nếu không Loki báo: "compactor.retention_enabled requires a retention_period"
+  #    24h * 30 = 720h (30 ngày). Đặt 0 = giữ vĩnh viễn.
+  retention_period: 720h
+
+# ============================================================================
+# COMPACTOR — dọn index cũ (Loki 3.x bắt buộc có để retention hoạt động)
+# ============================================================================
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
+
+# ============================================================================
+# RULER — Loki tự đánh giá alert rule (KHÔNG bắt buộc với setup hiện tại)
+# ============================================================================
+# ⚠️ ĐỌC KỸ: bạn KHÔNG cần block này cho các alert hiện có.
+#
+#    Hiện tại có 2 loại rule:
+#      1. Prometheus-managed (monitoring/prometheus/rules/*.yml)
+#         → Prometheus đánh giá, KHÔNG liên quan Loki ruler.
+#      2. Grafana-managed (tạo qua UI, dùng datasource Loki)
+#         → GRAFANA đánh giá, Loki chỉ trả dữ liệu query.
+#         => Cũng KHÔNG cần Loki ruler.
+#
+#    Chỉ bật `ruler` khi muốn viết rule NGAY TRONG Loki (dùng logcli/API
+#    /loki/api/v1/rules), ví dụ để Loki tự gửi alert mà không cần Grafana.
+#
+#    Nếu bật, cần cấu hình thêm `ruler_storage` (xem ghi chú dưới).
+ruler:
+  storage:
+    type: local
+    local:
+      directory: /loki/rules
+  rule_path: /loki/rules-temp
+  # Loki KHÔNG tự gửi notification — phải trỏ alertmanager_url tới Alertmanager
+  alertmanager_url: http://alertmanager:9093
+  ring:
+    kvstore:
+      store: inmemory
+  enable_api: true
+  # Đánh giá rule mỗi 1 phút (khớp với alert rule Grafana)
+  evaluation_interval: 1m
+
+# ============================================================================
+# ANALYTICS — tắt telemetry gửi về Grafana Labs
+# ============================================================================
+analytics:
+  reporting_enabled: false

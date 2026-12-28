@@ -1,14 +1,64 @@
-# Grafana dashboard provisioning — tự nạp mọi dashboard JSON trong thư mục này
+# Grafana dashboard provisioning — tự nạp mọi dashboard JSON theo 3 nhóm
+#
+# ⚠️ MỖI PROVIDER = 1 FOLDER. Grafana yêu cầu mỗi provider trỏ tới 1 thư mục
+#    riêng (không hỗ trợ đệ quy), nên muốn tách folder phải khai báo nhiều
+#    provider. `foldersFromFilesStructure: true` là cách khác nhưng nó lấy tên
+#    thư mục làm tên folder → tên xấu ("core-service"). Dùng provider tường minh
+#    để kiểm soát tên folder + thứ tự sắp xếp (tiền tố số "0./1./2.").
+#
+# Cấu trúc thư mục tương ứng:
+#   overview/        → folder "0. Monitoring"     (dashboard tổng quan)
+#   core-service/    → folder "1. Core Service"   (JVM, business, alerting, audit)
+#   infrastructure/  → folder "2. Infrastructure" (blackbox UP/DOWN)
+#
+# Thêm dashboard mới: bỏ file JSON vào đúng thư mục con. Grafana tự nạp sau
+# `updateIntervalSeconds`. Không cần sửa file này.
 apiVersion: 1
 
 providers:
-  - name: "Spring Boot Dashboards"
+  # ── 0. Tổng quan ─────────────────────────────────────────────────────────
+  # Đây cũng là trang chủ mặc định (xem GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+  # trong monitoring/docker-compose.yml).
+  - name: "Monitoring Overview"
     orgId: 1
-    folder: "Spring Boot"
+    folder: "0. Monitoring"
+    folderUid: "monitoring"
     type: file
     disableDeletion: false
     updateIntervalSeconds: 30
     allowUiUpdates: true
     options:
-      path: /etc/grafana/provisioning/dashboards
+      path: /etc/grafana/provisioning/dashboards/overview
       foldersFromFilesStructure: false
+
+  # ── 1. Core Service (app Spring Boot + nghiệp vụ) ────────────────────────
+  - name: "Core Service Dashboards"
+    orgId: 1
+    folder: "1. Core Service"
+    folderUid: "core-service"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/core-service
+      foldersFromFilesStructure: false
+
+  # ── 2. Infrastructure (máy chủ, service ngoài app) ───────────────────────
+  - name: "Infrastructure Dashboards"
+    orgId: 1
+    folder: "2. Infrastructure"
+    folderUid: "infrastructure"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/infrastructure
+      foldersFromFilesStructure: false
+
+  # ⚠️ PROVIDER CŨ ĐÃ BỎ (từng đặt MỌI dashboard vào folder "Spring Boot").
+  #    Nếu giữ lại, Grafana sẽ có 2 provider cùng quản lý 1 dashboard (cùng uid)
+  #    → tranh chấp folder, dashboard nhảy qua lại giữa 2 folder mỗi lần reload.
+  #    `disableDeletion: false` của provider cũ cũng sẽ XOÁ dashboard khi file
+  #    không còn trong thư mục gốc. Vì vậy đã thay bằng 3 provider ở trên.
