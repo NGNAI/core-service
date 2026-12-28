@@ -3,9 +3,40 @@
 #   - Prometheus: http://localhost:9090
 #   - Grafana:    http://localhost:3000  (admin / admin)
 #   - Loki:       http://localhost:3100  (loki / loki123)
-version: "3.8"
+#   - Blackbox:   http://localhost:9115  (probe endpoint)
 
 services:
+  # ==========================================================================
+  # BLACKBOX EXPORTER — đo UP/DOWN của service trên nhiều máy chủ trong LAN
+  # ==========================================================================
+  # MỘT instance duy nhất phục vụ mọi target: Prometheus gọi
+  #   /probe?target=<url>&module=<module>
+  # và blackbox thực hiện kết nối tới target rồi trả metric probe_success.
+  # => Trên các máy chủ khác KHÔNG cần cài gì (khác hẳn agent push-PostgreSQL cũ).
+  #
+  # Chỉ cần MỘT exporter trên mỗi máy CHỈ KHI service bind 127.0.0.1 hoặc bị
+  # firewall chặn từ ngoài — khi đó đặt `exporter: 192.168.x.y:9115` trong
+  # monitoring/prometheus/targets/servers.yml. Cấu hình đã hỗ trợ sẵn.
+  blackbox:
+    image: prom/blackbox-exporter:latest
+    container_name: monitoring-blackbox
+    restart: unless-stopped
+    # Publish port để exporter trên máy KHÁC (hoặc debug bằng curl) gọi được.
+    # Không bắt buộc nếu chỉ Prometheus trong network `monitoring` dùng.
+    ports:
+      - "9115:9115"
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+    cap_drop:
+      - ALL
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - monitoring
+
   prometheus:
     image: prom/prometheus:latest
     container_name: monitoring-prometheus
@@ -13,20 +44,41 @@ services:
     ports:
       - "9090:9090"
     environment:
-      # Password basic auth để scrape /actuator/prometheus (khớp với ACTUATOR_USER_PASSWORD của app)
-      # Mặc định "changeme" — nhớ đổi và đặt cùng giá trị với biến môi trường của core-service.
-      ACTUATOR_USER_PASSWORD: "${ACTUATOR_USER_PASSWORD:-changeme}"
-      # Port của core-service trên host (8080 = profile mặc định, 8081 = profile win)
-      PROMETHEUS_APP_PORT: "${PROMETHEUS_APP_PORT:-8080}"
+      # ⚠️ Password actuator của Prometheus được HARDCODE trong prometheus.yml
+      #    (basic_auth.password). Lý do: Prometheus bản 3.13.2 KHÔNG có flag
+      #    `--config.expand-env` nên không đọc được biến env vào `basic_auth`.
+      #    Đây là password CHỈ ĐỌC metrics (`monitor`), không phải DB/admin.
+      #
+      #    Đổi password: sửa CẢ 2 nơi
+      #      1. monitoring/prometheus/prometheus.yml → basic_auth.password
+      #      2. env ACTUATOR_USER_PASSWORD của core-service (.env gốc repo)
+      #    Nếu lệch → scrape 401 → target core-service DOWN.
+      #
+      # ⚠️ KHÔNG dùng biến PROMETHEUS_APP_PORT: Prometheus KHÔNG expand env trong
+      #    `static_configs` (từng gây lỗi target DOWN: 'invalid port "..." after
+      #    host ... too many colons'). Port khai báo TRỰC TIẾP trong prometheus.yml.
+      TZ: "Asia/Ho_Chi_Minh"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
+      # Danh sách target của blackbox (file_sd_configs → sửa KHÔNG cần restart)
+      - ./prometheus/targets:/etc/prometheus/targets:ro
       - prometheus-data:/prometheus
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      - blackbox
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
+      # Giữ lịch sử up/down 90 ngày (mặc định Prometheus chỉ 15d).
+      # 1 target × scrape 30s ≈ 2.880 điểm/ngày → 90d ≈ 260k điểm/target,
+      # rất nhẹ so với việc agent cũ ghi 5.760 row/ngày vào PostgreSQL.
+      - "--storage.tsdb.retention.time=90d"
+      # Cho phép reload config/rules bằng HTTP, không cần restart container:
+      #   curl -X POST http://localhost:9090/-/reload
+      # (target trong targets/*.yml tự reload mỗi 5s, KHÔNG cần cả bước này)
+      - "--web.enable-lifecycle"
     networks:
       - monitoring
 
@@ -43,6 +95,47 @@ services:
       GF_SERVER_ROOT_URL: "http://localhost:3000"
       # Tự động nạp datasource + dashboard từ volume provisioning
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+      # ── Cho phép HTML trong Text panel ──────────────────────────────────
+      # Grafana 11+ sanitize HTML mặc định → bảng markdown/HTML trong Text panel
+      # bị strip style, table chỉ rộng theo nội dung (không full width).
+      # Bật để dashboard overview render được bảng HTML có width:100%.
+      # ⚠️ Đánh đổi bảo mật: chỉ nên bật khi dashboard do admin quản lý và
+      #    provision từ file trong repo (nguồn tin cậy), KHÔNG cho user tự tạo
+      #    Text panel chứa HTML tuỳ ý.
+      GF_PANELS_DISABLE_SANITIZE_HTML: "true"
+      # ── TRANG CHỦ: mở Grafana là vào thẳng dashboard tổng quan ──────────
+      # Đường dẫn phải là path TRONG CONTAINER (đã mount), KHÔNG phải path Windows.
+      # ⚠️ Nếu user đã tự đặt "Home Dashboard" trong profile Grafana (Preferences),
+      #    setting user-level sẽ THẮNG env var này → phải bỏ chọn ở UI thì mới có tác dụng.
+      # ⚠️ Nếu file không tồn tại, Grafana fallback về trang Home mặc định (không lỗi).
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/overview/monitoring-overview.json
+      # Cấu hình gửi email qua Gmail SMTP
+      # ⚠️ KHÔNG hardcode mật khẩu ở đây (trước đây file này chứa App Password
+      #    thật của Gmail → lộ khi commit). Giá trị lấy từ monitoring/.env
+      #    (đã .gitignore). Nếu chưa có .env, copy từ .env.example.
+      #    Grafana chỉ dùng SMTP khi bật email contact point; Alertmanager mới
+      #    là nơi gửi alert chính (xem service alertmanager bên dưới).
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: "${SMTP_SMARTHOST:-smtp.gmail.com:587}"
+      GF_SMTP_USER: "${SMTP_USER:-}"
+      GF_SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      GF_SMTP_FROM_ADDRESS: "${SMTP_FROM:-}"
+      GF_SMTP_FROM_NAME: "Grafana Alerting"
+      GF_SMTP_SKIP_VERIFY: "false"
+      # ── POSTGRESQL DATASOURCE (dashboard nghiệp vụ đọc thẳng DB) ─────────
+      # Datasource `postgres-core` trong grafana/provisioning/datasources/
+      # datasource.yml KHÔNG hỗ trợ cú pháp default `${VAR:-default}`, nên phải
+      # truyền giá trị đã có default vào container qua đây.
+      #
+      # ⚠️ Đây là biến của DOCKER COMPOSE (đọc từ monitoring/.env), khác với
+      #    env của core-service (.env gốc repo). Muốn đổi DB cho Grafana thì
+      #    sửa monitoring/.env rồi `docker compose up -d grafana`.
+      # ⚠️ Nếu password chứa `$`, phải escape `$$` trong datasource.yml.
+      DB_HOST: "${DB_HOST:-192.168.30.72}"
+      DB_PORT: "${DB_PORT:-5432}"
+      DB_NAME: "${DB_NAME:-core_service_prod}"
+      DB_USERNAME: "${DB_USERNAME:-postgres}"
+      DB_PASSWORD: "${DB_PASSWORD:-P@ssw0rd}"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana-data:/var/lib/grafana
@@ -68,20 +161,61 @@ services:
     networks:
       - monitoring
 
-  # Alertmanager nhận alert từ Prometheus và gửi notification (email, slack, ...)
-  # Cấu hình receivers trong monitoring/alertmanager/alertmanager.yml
+  # Alertmanager nhận alert từ Prometheus và gửi notification qua Gmail SMTP
+  # Config: monitoring/alertmanager/alertmanager.yml (CHỈ chứa placeholder __SMTP_*__)
+  #
+  # ⚠️ TẠI SAO PHẢI CÓ ENTRYPOINT + sed:
+  #    Alertmanager KHÔNG hỗ trợ `--config.expand-env` (đã kiểm chứng: chạy
+  #    `alertmanager --config.expand-env` trả "unknown long flag"), nên KHÔNG
+  #    thể dùng ${SMTP_PASSWORD} trực tiếp trong alertmanager.yml.
+  #    => Dùng sed thay placeholder __SMTP_*__ bằng giá trị thật từ env (.env)
+  #       ngay trước khi khởi động, ghi ra /tmp rồi mới chạy bằng file đó.
+  #
+  # 📌 Secret nằm trong monitoring/.env (đã .gitignore). Copy từ .env.example.
   alertmanager:
     image: prom/alertmanager:latest
     container_name: monitoring-alertmanager
     restart: unless-stopped
     ports:
       - "9093:9093"
+    environment:
+      # Các biến này được docker compose đọc từ monitoring/.env
+      # (mặc định để trống -> nếu thiếu .env, alertmanager sẽ không gửi được mail,
+      #  log sẽ báo "authentication failed" — kiểm tra bằng `docker logs`).
+      SMTP_SMARTHOST: "${SMTP_SMARTHOST:-smtp.gmail.com:587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      SMTP_TO: "${SMTP_TO:-ops@example.com}"
     volumes:
+      # Mount READ-ONLY: file gốc trong repo chỉ có placeholder, không bị sửa
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
-    command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
-      - "--storage.path=/alertmanager"
+    # Entrypoint: thay placeholder -> ghi file thật vào /tmp -> exec alertmanager
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        echo "[entrypoint] Rendering alertmanager.yml with SMTP env..."
+        if [ -z "$$SMTP_USER" ] || [ -z "$$SMTP_PASSWORD" ]; then
+          echo "[entrypoint] ⚠️  WARNING: SMTP_USER/SMTP_PASSWORD rỗng."
+          echo "[entrypoint]    Tạo monitoring/.env từ .env.example rồi chạy lại."
+        fi
+        sed \
+          -e "s|__SMTP_SMARTHOST__|$$SMTP_SMARTHOST|g" \
+          -e "s|__SMTP_USER__|$$SMTP_USER|g" \
+          -e "s|__SMTP_PASSWORD__|$$SMTP_PASSWORD|g" \
+          -e "s|__SMTP_FROM__|$$SMTP_FROM|g" \
+          -e "s|__SMTP_TO__|$$SMTP_TO|g" \
+          /etc/alertmanager/alertmanager.yml > /tmp/alertmanager.rendered.yml
+        # Validate trước khi chạy — sai cấu hình thì báo lỗi rõ ràng, không
+        # để container restart loop im lặng.
+        amtool check-config /tmp/alertmanager.rendered.yml
+        echo "[entrypoint] Config OK. Starting Alertmanager..."
+        exec /bin/alertmanager \
+          --config.file=/tmp/alertmanager.rendered.yml \
+          --storage.path=/alertmanager
     networks:
       - monitoring
 

@@ -1,0 +1,51 @@
+# ============================================================================
+# blackbox_exporter — cấu hình "module" (kiểu probe)
+# ============================================================================
+# Mount vào container: ./blackbox/blackbox.yml -> /etc/blackbox_exporter/config.yml
+#
+# Module được chọn qua tham số ?module=<tên> khi Prometheus gọi /probe.
+# Trong monitoring/prometheus/prometheus.yml:
+#   - job "blackbox-http" dùng module http_2xx (override được bằng label `module`)
+#   - job "blackbox-tcp"  dùng module tcp_connect
+#
+# ⚠️ blackbox nhận PATH từ chính giá trị `target` (URL đầy đủ), không khai báo
+#    path ở đây. Vì vậy minio (/minio/health/live) và core-service
+#    (/api/v1/actuator/health) dùng CHUNG module http_2xx — không cần module riêng.
+# ============================================================================
+
+modules:
+  # ── HTTP: bất kỳ endpoint trả 2xx (đã follow redirect) ────────────────────
+  # Dùng cho: MinIO health, core-service actuator/health, site nodejs
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      # 2xx = UP. Đây là điểm KHÁC BIỆT cốt lõi so với agent cũ: agent cũ khi
+      # HTTP lỗi nhưng port mở vẫn báo UP (che giấu app chết) — ở đây 503 = DOWN.
+      valid_status_codes: []        # rỗng = 200-299
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      follow_redirects: true
+      # Chỉ IPv4: tránh trường hợp DNS trả AAAA nhưng LAN không có IPv6
+      preferred_ip_protocol: ip4
+
+  # ── HTTP: bỏ qua kiểm tra TLS (self-signed cert nội bộ) ───────────────────
+  # Bật bằng label `module: http_2xx_insecure` trong targets/servers.yml
+  http_2xx_insecure:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: []
+      follow_redirects: true
+      preferred_ip_protocol: ip4
+      tls_config:
+        insecure_skip_verify: true
+
+  # ── TCP: chỉ kiểm tra mở được TCP handshake ──────────────────────────────
+  # Dùng cho: PostgreSQL và mọi service không có HTTP health endpoint
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4

@@ -61,7 +61,7 @@ public class SecurityConfig {
         httpSecurity
                 .securityMatcher("/actuator/**")
                 .authorizeHttpRequests(request -> request
-                        // Cho phép truy cập public health/info để Spring Boot Admin Server có thể poll
+                        // Cho phép truy cập public health/info để Prometheus và các công cụ monitoring có thể scrape
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         // Các endpoint còn lại (env, beans, threaddump, heapdump...) cần xác thực basic
                         .anyRequest().authenticated()

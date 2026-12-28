@@ -3,16 +3,16 @@
 groups:
   - name: core-service.rules
     rules:
-      # 1. App down — không scrape được metrics
-      - alert: CoreServiceDown
-        expr: up{job="core-service"} == 0
-        for: 2m
-        labels:
-          severity: critical
-          service: core-service
-        annotations:
-          summary: "Core-service DOWN"
-          description: "Prometheus không scrape được metrics từ core-service trong 2 phút. App có thể đã dừng."
+      # ── UP/DOWN: đã chuyển sang blackbox_exporter ────────────────────────
+      # `CoreServiceDown` và `CoreServiceHealthDown` (dựa trên up{job="core-service"})
+      # đã ĐƯỢC XOÁ. Nguồn sự thật duy nhất về up/down nay là
+      # `probe_success{service="core-service"}` trong rules/blackbox.yml
+      # (alert `BlackboxTargetDown` + `BlackboxExporterDown`).
+      #
+      # Lý do chuyển: blackbox cho biết ĐÚNG bản chất lỗi (HTTP 503 vs port
+      # refuse vs timeout) và phát hiện được cả khi exporter chết — `up` của
+      # Prometheus không phân biệt được các trường hợp này.
+      # --------------------------------------------------------------------
 
       # 2. HTTP 5xx rate cao
       - alert: CoreServiceHighErrorRate
@@ -56,13 +56,132 @@ groups:
           summary: "Core-service: JVM heap > 85%"
           description: "Heap usage vượt 85% trong 5 phút. Có nguy cơ OOM."
 
-      # 5. Endpoint /actuator/health không còn UP
-      - alert: CoreServiceHealthDown
-        expr: 'max_over_time(up{job="core-service"}[5m]) == 0'
-        for: 5m
+  # ==========================================================================
+  # NHÓM 2: BUSINESS METRICS — lỗi nghiệp vụ & phụ thuộc service ngoài
+  # ==========================================================================
+  # Các metric dưới đây do @Counted/@Timed sinh ra trong:
+  #   - AuthService          → auth.login.attempts
+  #   - IngestionService     → ingestion.upload.*, ingestion.job.status, ingestion.delete.rag
+  #   - DataIngestionService → ingestion.data.*
+  #   - NoteBookSourceService→ notebook.source.*
+  #   - RagService           → rag.completion, rag.*.stream
+  #   - OtpApiService        → otp.auth, otp.search
+  #
+  # ⚠️ Metric lazy-register: chỉ xuất hiện SAU KHI method được gọi lần đầu.
+  #    Alert sẽ "inactive" (không phải lỗi) nếu chưa từng có request tương ứng.
+  # ==========================================================================
+  - name: core-service.business.rules
+    rules:
+      # ── AUTH: đăng nhập thất bại ────────────────────────────────────────
+      # > 3 lần fail trong 5 phút → có thể brute-force hoặc user quên mật khẩu
+      # hàng loạt. Ngưỡng thấp vì đã có cơ chế lock tài khoản bảo vệ.
+      - alert: CoreServiceLoginFailureBurst
+        expr: |
+          increase(auth_login_attempts_total{application="NGN AI core", result="failure"}[5m]) > 3
+        for: 0m
         labels:
-          severity: critical
+          severity: warning
           service: core-service
         annotations:
-          summary: "Core-service vẫn DOWN sau 5 phút"
-          description: "App không khôi phục sau 5 phút — cần can thiệp thủ công."
+          summary: "Đăng nhập thất bại > 3 lần trong 5 phút"
+          description: >-
+            Có {{ $value | printf "%.0f" }} lần đăng nhập thất bại trong 5 phút.
+            Kiểm tra brute-force hoặc user nhập sai mật khẩu. Xem audit log
+            (resource=AUTH, status=FAILED) để biết username/IP.
+
+      # Tỷ lệ login fail cao (dùng khi lượng login lớn, tránh báo động giả)
+      - alert: CoreServiceLoginFailureRateHigh
+        expr: |
+          (
+            increase(auth_login_attempts_total{application="NGN AI core", result="failure"}[5m])
+            /
+            clamp_min(increase(auth_login_attempts_total{application="NGN AI core"}[5m]), 1)
+          ) > 0.3
+          and
+          increase(auth_login_attempts_total{application="NGN AI core", result="failure"}[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "Tỷ lệ đăng nhập thất bại > 30%"
+          description: >-
+            Hơn 30% lần đăng nhập thất bại (và > 10 lần fail) trong 5 phút.
+            Có thể OTP Service / LDAP gặp sự cố, hoặc bị tấn công.
+
+      # ── RAG / INGESTION: gọi service ngoài thất bại ──────────────────────
+      - alert: CoreServiceRagUploadFailing
+        expr: |
+          sum(increase(ingestion_upload_rag_calls_total{application="NGN AI core", result="failure"}[5m])) > 2
+          or
+          sum(increase(ingestion_upload_notebook_calls_total{application="NGN AI core", result="failure"}[5m])) > 2
+        for: 2m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "Upload file lên RAG/ingestion thất bại"
+          description: >-
+            Có lỗi khi đẩy file sang ingestion service. Nguyên nhân thường gặp:
+            ingestion service down, timeout, hoặc file không hợp lệ.
+            Kiểm tra log ingestion service và trạng thái container.
+
+      # ── RAG: chat chậm (UX quan trọng nhất) ──────────────────────────────
+      - alert: CoreServiceRagChatSlowP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(rag_chat_topic_stream_seconds_bucket{application="NGN AI core"}[10m]))
+          ) > 30
+        for: 10m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "Chat RAG p95 > 30 giây"
+          description: >-
+            P95 thời gian stream chat Topic vượt 30 giây. Nguyên nhân: RAG service
+            chậm, model quá tải, hoặc vector search chậm. User sẽ thấy chat bị treo.
+
+      # ── RAG: chat lỗi / bị huỷ giữa chừng ───────────────────────────────
+      - alert: CoreServiceRagChatAbnormal
+        expr: |
+          sum by (signal) (increase(rag_chat_topic_stream_seconds_count{application="NGN AI core", signal=~"ON_ERROR|CANCEL"}[10m])) > 3
+        for: 5m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "Chat RAG lỗi hoặc bị huỷ nhiều"
+          description: >-
+            Stream chat bị lỗi ({{ $labels.signal }}) hơn 3 lần trong 10 phút.
+            ON_ERROR = RAG trả lỗi; CANCEL = client ngắt kết nối (SSE timeout).
+
+      # ── OTP / LDAP: phụ thuộc hệ thống ngoài, ảnh hưởng login ───────────
+      - alert: CoreServiceOtpAuthFailing
+        expr: |
+          sum(increase(otp_auth_calls_total{application="NGN AI core", result="failure"}[5m])) > 3
+        for: 2m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "OTP Service xác thực thất bại > 3 lần / 5 phút"
+          description: >-
+            OTP Service (dùng cho login LDAP) đang lỗi. Toàn bộ user LDAP
+            sẽ không đăng nhập được. Kiểm tra kết nối tới OTP service
+            (otp.url trong config) và trạng thái service đó.
+
+      # ── INGESTION PIPELINE: retry/redo nhiều = dữ liệu không lên được ───
+      - alert: CoreServiceIngestionRetrySpike
+        expr: |
+          sum(increase(ingestion_data_retry_calls_total{application="NGN AI core"}[15m]))
+          + sum(increase(notebook_source_retry_calls_total{application="NGN AI core"}[15m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: core-service
+        annotations:
+          summary: "Retry ingestion tăng đột biến"
+          description: >-
+            Có hơn 5 lần retry ingestion/source trong 15 phút. Dữ liệu đang
+            không lên được vector store. Kiểm tra ingestion service + MinIO.

@@ -57,6 +57,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.annotation.Timed;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -335,6 +337,8 @@ public class DataIngestionService {
      * @param organizationId
      * @return
      */
+    @Counted(value = "ingestion.data.upload.calls", description = "Số lần upload dữ liệu ingestion (kể cả thất bại)")
+    @Timed(value = "ingestion.data.upload", description = "Thời gian upload dữ liệu ingestion")
     @Transactional(noRollbackFor = AppException.class)
     public List<DataIngestionResponseDto> uploadDataIngestion(DataIngestionUploadRequestDto requestDto, UUID userId, UUID organizationId, DataSource fromSource) {
         UserEntity user = userService.getEntityById(userId);
@@ -494,6 +498,8 @@ public class DataIngestionService {
      * @param accessLevel
      * @return
      */
+    @Counted(value = "ingestion.data.local.calls", description = "Số lần ingest file local (auto-ingestion)")
+    @Timed(value = "ingestion.data.local", description = "Thời gian ingest file local")
     @Transactional(noRollbackFor = AppException.class)
     public DataIngestionResponseDto ingestLocalFile(
             Path stagedFile,
@@ -903,6 +909,7 @@ public class DataIngestionService {
      Audited(action = AuditAction.INGEST, resource = AuditResource.DATA_INGESTION, resourceIdExpression = "#arg0", description = "Thử lại ingestion: {0}")
     @*/
     @Transactional(noRollbackFor = AppException.class)
+    @Counted(value = "ingestion.data.retry.calls", description = "Số lần retry ingestion (chỉ khi FAILED)")
     public DataIngestionResponseDto retryIngestion(UUID dataIngestionId) {
         DataIngestionEntity dataIngestion = dataIngestionRepository.findById(dataIngestionId)
                 .orElseThrow(() -> new AppException(ApiResponseStatus.DATA_INGESTION_NOT_EXISTS));
@@ -956,6 +963,7 @@ public class DataIngestionService {
      * @return
      */
     @Transactional(noRollbackFor = AppException.class)
+    @Counted(value = "ingestion.data.redo.calls", description = "Số lần redo ingestion (mọi trạng thái)")
     public DataIngestionResponseDto redoIngestion(UUID dataIngestionId) {
         DataIngestionEntity dataIngestion = dataIngestionRepository.findById(dataIngestionId)
                 .orElseThrow(() -> new AppException(ApiResponseStatus.DATA_INGESTION_NOT_EXISTS));
@@ -1074,6 +1082,8 @@ public class DataIngestionService {
      */
     @CacheEvict(value = CacheName.DATA_INGESTION_DTO_DETAILS, key = "#dataIngestionId", condition = "#dataIngestionId != null")
     @Transactional
+    @Counted(value = "ingestion.data.poll.calls", description = "Số lần poll trạng thái job ingestion")
+    @Timed(value = "ingestion.data.poll", description = "Thời gian poll trạng thái job ingestion")
     public DataIngestionJobStatusResponseDto pollIngestionJobStatus(UUID dataIngestionId) {
         Optional<DataIngestionEntity> dataIngestionOptional = dataIngestionRepository.findById(dataIngestionId);
         if (dataIngestionOptional.isEmpty()) {
@@ -1094,6 +1104,7 @@ public class DataIngestionService {
 
     @CacheEvict(value = CacheName.DATA_INGESTION_DTO_DETAILS, key = "#result.dataIngestionId", condition = "#result != null && #result.dataIngestionId != null")
     @Transactional
+    @Counted(value = "ingestion.data.callback.calls", description = "Số lần nhận callback trạng thái ingestion")
     public DataIngestionJobStatusResponseDto handleIngestionCallback(IngestionStatusResponseDto callbackDto) {
         if (callbackDto == null) {
             throw new AppException(ApiResponseStatus.INVALID_REQUEST_INFORMATION);

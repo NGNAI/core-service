@@ -40,10 +40,19 @@
     </appender>
 
     <!-- ── Audit Logger ────────────────────────────────────────────────── -->
-    <logger name="AUDIT_TRAIL" level="INFO" additivity="false">
-        <appender-ref ref="AuditFile" />
-        <appender-ref ref="Console" />
-    </logger>
+    <!--
+         ⚠️ Logger này được khai báo Ở CUỐI FILE (sau appender LOKI) vì Logback
+         resolve appender THEO THỨ TỰ KHAI BÁO: tham chiếu tới appender khai báo
+         phía sau sẽ bị coi là "appender not found" và bị bỏ qua im lặng.
+
+         Logger riêng cho audit trail (dùng trong AuditLogService):
+           private static final Logger AUDIT_LOGGER = LoggerFactory.getLogger("AUDIT_TRAIL");
+
+         additivity="false" -> KHÔNG đi vào root logger (tránh log trùng lặp).
+         Log audit ghi ra: AuditFile + Console + LOKI.
+         → Nhờ có LOKI, truy vấn/alert được theo username + IP trên Grafana
+           mà KHÔNG cần thêm tag vào metric Prometheus (tránh tăng cardinality).
+    -->
 
     <!-- ── Loki Appender: đẩy log sang Loki server ──────────────────────── -->
     <!--
@@ -105,5 +114,12 @@
         <appender-ref ref="Console" />
         <appender-ref ref="LOKI" />
     </root>
+
+    <!-- ── Audit Logger (KHAI BÁO SAU LOKI — xem giải thích ở trên) ─────── -->
+    <logger name="AUDIT_TRAIL" level="INFO" additivity="false">
+        <appender-ref ref="AuditFile" />
+        <appender-ref ref="Console" />
+        <appender-ref ref="LOKI" />
+    </logger>
 
 </configuration>

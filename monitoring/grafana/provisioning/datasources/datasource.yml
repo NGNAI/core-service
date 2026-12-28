@@ -30,3 +30,85 @@ datasources:
           matcherRegex: ".*(request_id=([a-zA-Z0-9-]+)).*"
           name: request_id
           url: "$${__value.raw}"
+
+  # ==========================================================================
+  # POSTGRESQL — đọc trực tiếp DB của core-service cho dashboard NGHIỆP VỤ
+  # ==========================================================================
+  # Dùng cho dashboard `core-service-data` (số topic/notebook/draft, lượng
+  # message theo thời gian). KHÁC Prometheus: Prometheus chỉ biết metric do app
+  # đẩy ra, còn datasource này đọc bảng thật → số liệu khớp 100% với DB.
+  #
+  # ⚠️ Ba điều bắt buộc phải biết:
+  #   1. Grafana provisioning KHÔNG hỗ trợ cú pháp default `${VAR:-default}`
+  #      của docker-compose. Chỉ dùng được `$VAR` / `${VAR}` trơn.
+  #      => Biến phải được khai báo trong `environment:` của service `grafana`
+  #         (monitoring/docker-compose.yml) và có giá trị trong monitoring/.env.
+  #   2. Nếu mật khẩu chứa ký tự `$`, PHẢI escape thành `$$` (vd `Pa$$sw0rd`),
+  #      nếu không Grafana sẽ cắt chuỗi và login fail.
+  #   3. `sslmode: disable` vì Postgres trong LAN nội bộ chưa bật TLS.
+  #      Bật TLS rồi thì đổi thành `require` (hoặc `verify-full`).
+  #
+  # Đổi DB / tài khoản: chỉ sửa `DB_*` trong monitoring/.env rồi
+  # `docker compose -f monitoring/docker-compose.yml up -d grafana`.
+  - name: PostgreSQL core-service
+    uid: postgres-core
+    type: postgres
+    access: proxy
+    orgId: 1
+    # url dạng host:port (KHÔNG có scheme jdbc:postgresql:// như app Java)
+    # ⚠️ Phải QUOTE: YAML sẽ parse sai nếu chuỗi chứa `:` mà không có quote.
+    url: "${DB_HOST}:${DB_PORT}"
+    user: "${DB_USERNAME}"
+    editable: true
+    isDefault: false
+    jsonData:
+      # ⚠️ `database` BẮT BUỘC nằm trong jsonData (KHÔNG phải key top-level).
+      #    Đặt sai chỗ → lỗi runtime: "You do not currently have a default
+      #    database configured for this data source."
+      database: "${DB_NAME}"
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 10
+      maxIdleConns: 5
+      maxIdleConnsAuto: false
+      connMaxLifetime: 14400
+      # Cho phép dùng macro $__timeFilter / $__timeGroupAlias trong SQL
+      timeInterval: 1m
+    secureJsonData:
+      password: "${DB_PASSWORD}"
+    # ⚠️ Khi SỬA cấu hình datasource trong file này, PHẢI tăng `version`.
+    #    Grafana CHỈ ghi đè datasource trong DB khi version ở file >= version
+    #    đã lưu (Grafana tự tăng version trong DB mỗi lần provision).
+    #    Không tăng → restart xong cấu hình CŨ vẫn nằm nguyên trong DB, rất dễ
+    #    nhầm là "sửa file không có tác dụng".
+    #    Đặt số lớn để có nhiều dư địa: mỗi lần sửa chỉ cần +1.
+    version: 100
+
+  # ==========================================================================
+  # ALERTMANAGER — để Grafana ĐIỀU KHIỂN Alertmanager qua UI
+  # ==========================================================================
+  # Khi có datasource này, Grafana Alerting sẽ hiển thị thêm mục
+  # "Alertmanager" cho phép:
+  #   - Xem các alert do PROMETHEUS sinh ra (từ rule_files/core-service.yml)
+  #   - Tạo/sửa SILENCE (tắt tạm alert) trực tiếp trên Grafana, không cần
+  #     mở :9093 thủ công
+  #   - Xem notification policies / receivers đang cấu hình bên Alertmanager
+  #
+  # ⚠️ ĐÂY LÀ KẾT NỐI CHỈ-ĐỌC + SILENCE. Nó KHÔNG làm alert Prometheus hiện
+  #    trong "Alert rules" của Grafana — rule vẫn nằm bên Prometheus. Xem
+  #    docs/monitoring-prometheus-grafana.md mục "Kiến trúc alerting".
+  #
+  # implementation: prometheus  -> bắt buộc để Grafana dùng đúng API v2 của
+  #                                Prometheus Alertmanager (không phải Mimir/Cortex).
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    orgId: 1
+    url: http://alertmanager:9093   # tên service trong docker-compose monitoring
+    editable: true
+    isDefault: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: false

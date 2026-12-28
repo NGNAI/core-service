@@ -1,0 +1,131 @@
+# ============================================================================
+# DANH SÁCH TARGET cho blackbox_exporter (file_sd_configs)
+# ============================================================================
+# Prometheus tự đọc lại file này mỗi 5 giây → THÊM/BỚT/SỬA target KHÔNG cần
+# restart Prometheus. Đây là điểm thay thế cho health-agent cũ: trước đây mỗi
+# máy chủ phải cài agent + có credential PostgreSQL; nay chỉ cần thêm 4-5 dòng
+# vào file này.
+#
+# Sau khi sửa, kiểm tra Prometheus đã nạp chưa:
+#   http://localhost:9090/targets?search=blackbox
+# (hoặc curl -X POST http://localhost:9090/-/reload nếu chờ lâu)
+#
+# ────────────────────────────────────────────────────────────────────────────
+# QUY ƯỚC LABEL
+# ────────────────────────────────────────────────────────────────────────────
+#   server      : máy chủ vật lý/VM — dùng để nhóm trên dashboard
+#   service     : tên logic của dịch vụ — dùng cho alert + inhibit_rules
+#                 (phải khớp label `service` trong alert core-service để
+#                  inhibit hoạt động: vd "core-service")
+#   env         : prod | staging | dev
+#   probe_type  : http | tcp  → quyết định job nào của Prometheus scrape target
+#   exporter    : địa chỉ blackbox_exporter THỰC HIỆN probe
+#                 - "blackbox:9115"      = exporter dùng chung (Docker network)
+#                 - "192.168.30.76:9115" = exporter riêng trên chính máy đó
+#                                          (chỉ cần khi service bind 127.0.0.1
+#                                           hoặc firewall chặn từ ngoài)
+#   module      : (tuỳ chọn) override module blackbox — mặc định http_2xx
+#                 vd: http_2xx_insecure cho endpoint dùng self-signed cert
+#
+# ⚠️ Với probe_type: http, `targets` là URL ĐẦY ĐỦ (kèm path) vì blackbox lấy
+#    path từ chính target. Với probe_type: tcp, `targets` là host:port.
+#
+# ⚠️ KHÔNG dùng 127.0.0.1 trong file này khi exporter nằm trong container:
+#    từ trong container, 127.0.0.1 là chính container đó, không phải host.
+#    Dùng IP LAN của máy (như bên dưới).
+# ============================================================================
+
+# ════════════════════════════════════════════════════════════════════════════
+# MÁY DEV — 192.168.30.16 (Windows + Docker: MinIO, PostgreSQL, core-service)
+# ════════════════════════════════════════════════════════════════════════════
+
+# MinIO — dùng port 9000 (API) chứ KHÔNG phải 9001 (console):
+# /minio/health/live trả 200 chỉ khi MinIO thật sự phục vụ được API.
+# Port 9001 chỉ chứng minh UI load được, không phản ánh sức khoẻ storage.
+- targets: ["http://192.168.30.71:9000/minio/health/live"]
+  labels:
+    server: srv-71
+    service: minio
+    env: prod
+    probe_type: http
+    exporter: blackbox:9115
+
+# core-service (Spring Boot) — actuator health (permitAll, không cần token)
+- targets: ["http://192.168.30.71:8081/api/v1/actuator/health"]
+  labels:
+    server: srv-71
+    service: core-service
+    env: prod
+    probe_type: http
+    exporter: blackbox:9115
+
+# Redis — không có HTTP health endpoint → chỉ probe TCP handshake
+- targets: ["192.168.30.71:6379"]
+  labels:
+    server: srv-71
+    service: redis
+    env: prod
+    probe_type: tcp
+    exporter: blackbox:9115
+
+# PostgreSQL — không có HTTP health endpoint → chỉ probe TCP handshake
+- targets: ["192.168.30.72:5432"]
+  labels:
+    server: srv-72
+    service: postgres
+    env: prod
+    probe_type: tcp
+    exporter: blackbox:9115
+
+# ════════════════════════════════════════════════════════════════════════════
+# MÁY LINUX — 192.168.30.76 (Node.js site)
+# ════════════════════════════════════════════════════════════════════════════
+
+# Probe HTTP + TCP CÙNG một service là CỐ Ý: cho phép phân biệt
+#   http DOWN + tcp UP  = port mở nhưng app lỗi (503, deadlock, DB down)
+#   http DOWN + tcp DOWN= process chết / máy tắt
+# → alert BlackboxHttpDownPortOpen cảnh báo trường hợp đầu (warning, không phải down).
+- targets: ["http://192.168.30.76:3000/"]
+  labels:
+    server: srv-76
+    service: site
+    env: prod
+    probe_type: http
+    exporter: blackbox:9115
+
+- targets: ["192.168.30.76:3000"]
+  labels:
+    server: srv-76
+    service: site
+    env: prod
+    probe_type: tcp
+    exporter: blackbox:9115
+
+# rag-service
+- targets: ["http://192.168.30.75:8002/health"]
+  labels:
+    server: srv-75
+    service: rag-service
+    env: prod
+    probe_type: http
+    exporter: blackbox:9115
+
+# ingestion-service
+- targets: ["http://192.168.30.73:8000/api/health"]
+  labels:
+    server: srv-73
+    service: ingestion-service
+    env: prod
+    probe_type: http
+    exporter: blackbox:9115
+
+# ════════════════════════════════════════════════════════════════════════════
+# MẪU THÊM MÁY CHỦ MỚI — copy khối dưới và sửa 3 chỗ (server / URL / service)
+# ════════════════════════════════════════════════════════════════════════════
+# - targets: ["http://192.168.30.99:8080/health"]
+#   labels:
+#     server: srv-99
+#     service: api-moi
+#     env: prod
+#     probe_type: http
+#     exporter: blackbox:9115

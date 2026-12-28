@@ -7,7 +7,7 @@ Luôn phản hồi bằng **tiếng Việt** khi giải thích, gợi ý code, h
 
 ## Tech stack
 - Spring Boot 4.0.6 + Java 25 (Temurin 25)
-- Maven multi-module (core, common, admin-server)
+- Maven multi-module (core, common)
 - PostgreSQL + Flyway + Redis + MinIO
 - Spring Security OAuth2 Resource Server + JWT (Nimbus)
 - MapStruct + Lombok (annotation processing)

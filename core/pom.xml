@@ -28,16 +28,6 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
-        <!--
-            Spring Boot Admin Client: đăng ký ứng dụng với Spring Boot Admin Server để theo dõi qua UI.
-            Nâng 4.0.4 -> 4.1.4 vì bundle UI của 4.0.x nhúng moment.js 2.30.1 -> dính CVE-2026-17495;
-            4.1.4 dùng moment 2.31.0 (đã kiểm chứng bằng cách đọc file js trong jar).
-        -->
-        <dependency>
-            <groupId>de.codecentric</groupId>
-            <artifactId>spring-boot-admin-starter-client</artifactId>
-            <version>4.1.4</version>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-batch</artifactId>

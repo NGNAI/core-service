@@ -53,22 +53,6 @@ spring:
       lettuce:
         shutdown-timeout: 100
 
-  # Spring Boot Admin Client: đăng ký ứng dụng với Spring Boot Admin Server để theo dõi qua UI
-  # boot:
-  #   admin:
-  #     client:
-  #       # URL của Spring Boot Admin Server (đổi theo địa chỉ server thật của bạn)
-  #       url: "http://localhost:8081"
-  #       enabled: true
-  #       auto-registration: true
-  #       auto-deregistration: true
-  #       register-once: true
-  #       instance:
-  #         name: "${spring.application.name}"
-  #         management-url: "http://localhost:8080/api/v1/actuator"
-  #         service-url: "http://localhost:8080/api/v1"
-  #         health-url: "http://localhost:8080/api/v1/actuator/health"
-
 logging:
   level:
     org.flywaydb: DEBUG
@@ -77,13 +61,12 @@ logging:
     org.springframework.web: "DEBUG"
     root: "INFO"
     com.baeldung: "TRACE"
-    de.codecentric.boot.admin.client: "DEBUG"
     org.springframework.boot.actuate: "DEBUG"
   file:
     name: "logs/application.log"
     path: "logs"
 
-# Cấu hình Spring Boot Actuator & Spring Boot Admin Client
+# Cấu hình Spring Boot Actuator
 management:
   endpoints:
     web:
@@ -147,6 +130,9 @@ rag:
 ingestion:
   url: "http://192.168.30.73:8000"
   read-timeout-ms: 180000
+  # Endpoint health của Ingestion Service (KHÔNG phải /health — path đúng là /api/health).
+  # Sai path → 404 → indicator DOWN → /actuator/health trả 503 → blackbox báo DOWN.
+  health-path: "/api/health"
 
 # Cấu hình cho MinIO (dùng để lưu trữ file đính kèm, notebook source, v.v.)
 minio:
@@ -186,7 +172,7 @@ integration:
 
 # Cấu hình cho tính năng tự động ingest dữ liệu từ file (auto-ingestion)
 auto-ingestion:
-  enabled: true
+  enabled: false
   input-dir: "C:\\Users\\khuetech\\Documents\\Input"
   processing-dir: "C:\\Users\\khuetech\\Documents\\Input\\.processing"
   failed-dir: "C:\\Users\\khuetech\\Documents\\Input\\.failed"

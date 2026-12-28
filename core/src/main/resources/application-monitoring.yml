@@ -1,0 +1,418 @@
+# ============================================================================
+# PROFILE: monitoring — FULL STANDALONE (chạy MỘT MÌNH, không cần profile khác)
+# ============================================================================
+# Mục đích: chạy app ở chế độ "giống production" trên PC cá nhân, đổ TOÀN BỘ
+# dữ liệu quan sát (metrics + logs + alert) về stack monitoring local trên
+# Docker Desktop để bạn kiểm soát tất cả dữ liệu:
+#
+#   core-service (:8081 /api/v1/actuator/prometheus) --scrape--> Prometheus (:9090)
+#   core-service (push log)                          ----------> Loki       (:3100)
+#   Prometheus --alert--> Alertmanager (:9093)
+#   Grafana (:3000) query cả Prometheus + Loki
+#
+# File này ĐẦY ĐỦ như `application-win.yml` (datasource, redis, minio, rag,
+# ingestion, otp, integration, auto-ingestion, maintenance, security, ldap,
+# share, sse, springdoc) nên có thể chạy ĐỘC LẬP:
+#
+#   ./mvnw spring-boot:run -pl core -Dspring-boot.run.profiles=monitoring
+#   hoặc: java -jar core.jar --spring.profiles.active=monitoring
+#
+# Stack monitoring: docker compose -f monitoring/docker-compose.yml up -d
+#
+# ⚠️ LƯU Ý: profile này KHÔNG tự bật Prometheus/Grafana/Loki. Docker compose chỉ
+# là "máy thu thập"; app phải được cấu hình đúng (port, quyền actuator, bật Loki)
+# thì dữ liệu mới chảy. Đây chính là việc của file này.
+#
+# 📌 Khi cần kiểm soát hoàn toàn trên PC: mọi dịch vụ hạ tầng đều override được
+#    bằng biến môi trường (DB_HOST, REDIS_HOST, MINIO_ENDPOINT, LOKI_URL ...).
+# ============================================================================
+
+# ============================================================================
+# SERVER
+# ============================================================================
+server:
+  servlet:
+    # Tiền tố URL cho toàn bộ API (giữ nguyên như các profile khác).
+    context-path: "/api/v1"
+  # PHẢI khớp đúng target trong monitoring/prometheus/prometheus.yml
+  # (Prometheus KHÔNG expand biến ${...} trong static_configs nên port ở đó
+  #  được hardcode — đổi port ở đây thì phải sửa cả prometheus.yml).
+  port: 8081
+
+spring:
+  application:
+    # ⚠️ KHÔNG ĐỔI TÊN NÀY.
+    # Đây là tag `application` gắn cho mọi metric VÀ là label `app` của Loki
+    # (logback-spring.xml: <pattern>app=${appName}...).
+    # Alert rules (monitoring/prometheus/rules/core-service.yml) và dashboard
+    # Grafana (spring-boot-core.json) đều filter theo đúng giá trị này.
+    name: "NGN AI core"
+
+  main:
+    # Cho phép vòng lặp tham chiếu giữa các bean Spring (giống profile win).
+    allow-circular-references: true
+
+  # ==========================================================================
+  # THREAD POOL cho các job @Scheduled
+  # ==========================================================================
+  # Mặc định Spring Boot chỉ dùng 1 thread cho mọi @Scheduled -> nhiều job định
+  # kỳ (auto-ingestion, delete queue, LDAP sync, status sync) dễ nghẽn.
+  task:
+    scheduling:
+      pool:
+        size: 5
+      thread-name-prefix: "scheduling-"
+
+  # ==========================================================================
+  # GIỚI HẠN FILE UPLOAD (HTTP multipart)
+  # ==========================================================================
+  servlet:
+    multipart:
+      max-file-size: "100MB"
+      max-request-size: "100MB"
+
+  # ==========================================================================
+  # POSTGRESQL
+  # ==========================================================================
+  # Mặc định trỏ về DB LAN giống profile win. Override khi muốn dùng DB local:
+  #   DB_HOST=localhost DB_PORT=5432 DB_NAME=core_service_1
+  datasource:
+    url: "jdbc:postgresql://${DB_HOST:192.168.30.72}:${DB_PORT:5432}/${DB_NAME:core_service_1}"
+    username: "${DB_USERNAME:postgres}"
+    password: "${DB_PASSWORD:P@ssw0rd}"
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      pool-name: "core-service-pool"
+
+  # ==========================================================================
+  # JPA / HIBERNATE
+  # ==========================================================================
+  # ⚠️ Schema do FLYWAY quản lý DUY NHẤT. KHÔNG đổi ddl-auto sang "update".
+  jpa:
+    database-platform: "org.hibernate.dialect.PostgreSQLDialect"
+    hibernate:
+      ddl-auto: "none"
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        validator:
+          apply_to_ddl: true
+
+  # ==========================================================================
+  # FLYWAY (nguồn sự thật của schema)
+  # ==========================================================================
+  migration:
+    enabled: true
+    locations: "classpath:db/migration"
+    baseline-on-migrate: true
+
+  # ==========================================================================
+  # REDIS
+  # ==========================================================================
+  # Mặc định trỏ về Redis LAN. Override khi dùng Redis local
+  # (redis/docker-compose.yaml): REDIS_HOST=localhost
+  data:
+    redis:
+      password: "${REDIS_PASSWORD:P@ssw0rd}"
+      host: "${REDIS_HOST:192.168.30.74}"
+      port: ${REDIS_PORT:6379}
+      timeout: 60000
+      lettuce:
+        shutdown-timeout: 100
+
+# ============================================================================
+# LOGGING — mức log "production-like" + BẬT đẩy log sang Loki
+# ============================================================================
+# Profile win/base bật khá nhiều DEBUG (org.springframework.web, flyway, hikari,
+# baeldung TRACE). Chạy "như production" thì hạ xuống INFO/WARN để:
+#   - log không bị ngập dữ liệu rác,
+#   - Loki không bị quá tải (dễ tìm log lỗi thật trên Grafana),
+#   - phản ánh đúng lượng log sẽ phát sinh trên production.
+#
+# Cần debug sâu khi test? Bật tạm bằng env, KHÔNG sửa file:
+#   LOG_LEVEL_WEB=DEBUG   (hoặc đổi nóng qua /actuator/loggers)
+logging:
+  level:
+    root: "INFO"
+    org.springframework.web: "${LOG_LEVEL_WEB:INFO}"
+    org.springframework.jdbc.core: "ERROR"
+    org.flywaydb: "INFO"
+    org.springframework.boot.autoconfigure.flyway: "INFO"
+    org.springframework.boot.actuate: "INFO"
+    com.zaxxer.hikari: "INFO"
+    com.baeldung: "WARN"
+
+  # ── Loki (log aggregation) ────────────────────────────────────────────────
+  # level: đây là CÔNG TẮC. Base profile để "OFF" (không gửi, không retry,
+  #        không ConnectException khi máy dev không chạy Loki).
+  #        Profile này bật "INFO" -> mọi log >= INFO được đẩy sang Loki.
+  #        Muốn bắt cả DEBUG: LOGGING_LOKI_LEVEL=DEBUG
+  #        Tạm tắt: LOGGING_LOKI_LEVEL=OFF
+  # url: app chạy trên HOST -> localhost:3100.
+  #      Nếu app chạy trong container -> đổi thành http://host.docker.internal:3100/...
+  loki:
+    level: "${LOGGING_LOKI_LEVEL:INFO}"
+    url: "${LOKI_URL:http://localhost:3100/loki/api/v1/push}"
+    # Loki trong monitoring/docker-compose.yml có auth_enabled: false -> các giá
+    # trị dưới bị bỏ qua, nhưng vẫn khai báo để dùng lại được với Loki có auth.
+    user: "${LOKI_USER:loki}"
+    password: "${LOKI_PASSWORD:loki123}"
+
+  # Vẫn ghi file log local để đối chiếu khi Loki down (logback-spring.xml)
+  file:
+    name: "logs/application.log"
+    path: "logs"
+
+# ============================================================================
+# ACTUATOR — expose metrics cho Prometheus + health chi tiết
+# ============================================================================
+management:
+  endpoints:
+    web:
+      exposure:
+        # prometheus: bắt buộc để Prometheus scrape.
+        # health/info: dùng cho health check, alert rule, kiểm tra nhanh.
+        include: "health,info,metrics,prometheus,loggers,threaddump,scheduledtasks,env,beans,httptrace,heapdump,sessions"
+      base-path: "/actuator"
+  endpoint:
+    health:
+      show-details: "always"
+      show-components: "always"
+      probes:
+        # Cho phép /actuator/health/liveness + /readiness (k8s/ACA dùng sau này)
+        enabled: true
+    info:
+      enabled: true
+    prometheus:
+      enabled: true
+    loggers:
+      # Cho phép đổi log level NÓNG tại runtime qua /actuator/loggers
+      # -> test xong không cần restart app.
+      enabled: true
+  metrics:
+    tags:
+      # Tag chung cho MỌI metric -> lọc theo app trong Grafana/alert rule.
+      application: "${spring.application.name}"
+    distribution:
+      # Histogram -> tính được p95/p99 bằng histogram_quantile() trong Prometheus.
+      # Đây là điều kiện BẮT BUỘC để alert CoreServiceHighLatencyP95 hoạt động
+      # (rule dùng http_server_requests_seconds_bucket).
+      percentiles-histogram:
+        http.server.requests: true
+        auth.login: true
+        api.topic.list: true
+        api.notebook.list: true
+        api.draft.list: true
+        # ── Timer cho các service phụ thuộc ngoài / luồng nghiệp vụ quan trọng ──
+        # Gọi RAG / ingestion (service ngoài) — rủi ro timeout cao nhất
+        ingestion.upload.rag: true
+        ingestion.upload.chat: true
+        ingestion.upload.notebook: true
+        ingestion.job.status: true
+        ingestion.delete.rag: true
+        # Data ingestion pipeline
+        ingestion.data.upload: true
+        ingestion.data.local: true
+        ingestion.data.poll: true
+        # Notebook source pipeline
+        notebook.source.dispatch: true
+        notebook.source.poll: true
+        # RAG completion (non-stream)
+        rag.completion: true
+        # RAG stream — quan trọng nhất cho UX (thời gian chat thực tế)
+        rag.chat.topic.stream: true
+        rag.chat.notebook.stream: true
+        rag.draft.create.stream: true
+        rag.chat.draft.stream: true
+        # Dịch vụ ngoài dùng cho login LDAP
+        otp.auth: true
+        otp.search: true
+  info:
+    env:
+      enabled: true
+    java:
+      enabled: true
+    os:
+      enabled: true
+
+# ============================================================================
+# JWT (JSON Web Token)
+# ============================================================================
+jwt:
+  secret-key: "${JWT_SECRET_KEY:2daEri6ObwgO7dlnqH8SlcgtKWQ1njWdkg7hFv+gjTlfxxaeqBdg7XimfhBEIJEn}"
+  expiry-duration: 216000
+
+# ============================================================================
+# OTP SERVICE (đăng nhập/LDAP qua OTP)
+# ============================================================================
+otp:
+  url: "${OTP_URL:http://192.168.200.42:16500}"
+  x-api-key: "${OTP_API_KEY:kgw5KynWd9MAGht7waCZsFI0eTumLPxLVUEnRVtEXjypXNkpQ3vHEtPvWK5llC4MDf4bvl0BsbedKaGFsnOPJOd8kpaTcW7R04FDsZZMOAwlyKwguh0LVEsi3qQnDJM3BkVeBjH4F2WYga6D3TGqKljEJSl7QyluPpq0+Rp0S+HYx07sp4Wjynvaxb4oRB14}"
+  customer-code: "ngn"
+  connect-timeout-ms: 30000
+  read-timeout-ms: 180000
+
+# ============================================================================
+# RAG SERVICE (chat topic/notebook)
+# ============================================================================
+rag:
+  url: "${RAG_URL:http://192.168.30.75:8002}"
+  connect-timeout-ms: 60000
+  read-timeout-ms: 360000
+  memory:
+    # Số message recent nhất đưa vào context của mỗi lượt chat.
+    topic-recent-message-window: 10
+    note-book-recent-message-window: 14
+    # Ngưỡng nén hội thoại cũ khi quá dài.
+    min-messages-to-compress: 4
+
+# ============================================================================
+# INGESTION SERVICE (chuyển dữ liệu -> vector cho RAG)
+# ============================================================================
+ingestion:
+  url: "${INGESTION_URL:http://192.168.30.73:8000}"
+  read-timeout-ms: 180000
+  # Endpoint health của Ingestion Service (KHÔNG phải /health — path đúng là /api/health).
+  # Sai path → 404 → indicator DOWN → /actuator/health trả 503 → blackbox báo
+  # core-service DOWN dù app vẫn chạy bình thường.
+  health-path: "${INGESTION_HEALTH_PATH:/api/health}"
+
+# ============================================================================
+# MINIO (object storage — file đính kèm, notebook source...)
+# ============================================================================
+# Muốn dùng MinIO local (docker compose minio/ trên PC):
+#   MINIO_ENDPOINT=http://localhost:9000
+minio:
+  endpoint: "${MINIO_ENDPOINT:http://192.168.30.71:9000}"
+  access-key: "${MINIO_ACCESS_KEY:admin}"
+  secret-key: "${MINIO_SECRET_KEY:P@ssw0rd!@#}"
+  topic-bucket: "${MINIO_TOPIC_BUCKET:knowledgetopics}"
+  notebook-bucket: "${MINIO_NOTEBOOK_BUCKET:notebookllm}"
+  draft-bucket: "${MINIO_DRAFT_BUCKET:knowledgedrafts}"
+
+# ============================================================================
+# INTEGRATION (kết nối service ngoài: attachment, ingestion)
+# ============================================================================
+integration:
+  attachment-api:
+    header-name: "X-API-KEY"
+    key: "${ATTACHMENT_API_KEY:ATTACHMENT_API_KEY_1234567890}"
+
+  data-ingestion-api:
+    header-name: "X-API-KEY"
+    key: "${DATA_INGESTION_API_KEY:DATA_INGESTION_API_KEY_1234567890}"
+
+  # ── Callback: ingestion service gọi VỀ app khi xử lý xong ─────────────────
+  # ⚠️ RẤT QUAN TRỌNG KHI TEST INGESTION + MONITORING:
+  #   - Phải trỏ đúng IP máy đang chạy app và ĐÚNG PORT (8081).
+  #   - Profile `win` đang ghi 192.168.30.71:8080 -> SAI khi app chạy port 8081,
+  #     callback sẽ không bao giờ tới => trạng thái ingestion treo ở PROCESSING
+  #     và scheduler sẽ đánh FAILED. Ở đây đã sửa đúng.
+  #   - Nếu IP máy đổi (DHCP), override: APP_CALLBACK_BASE_URL=http://<ip-moi>:8081
+  #   - Firewall Windows phải cho phép inbound cổng 8081 từ máy ingestion.
+  data-ingestion-callback:
+    url: "${APP_CALLBACK_BASE_URL:http://192.168.30.16:8081}/api/v1/user/data-ingestion/ingestion/webhook/status"
+    signature: "${DATA_INGESTION_CALLBACK_SECRET:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890}"
+    signature-param-name: "signature"
+    signature-header-name: "X-Webhook-Signature"
+
+  notebook-source-callback:
+    url: "${APP_CALLBACK_BASE_URL:http://192.168.30.16:8081}/api/v1/user/notebooks/sources/ingestion/webhook/status"
+    signature: "${NOTEBOOK_SOURCE_CALLBACK_SECRET:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890}"
+    signature-param-name: "signature"
+    signature-header-name: "X-Webhook-Signature"
+
+# ============================================================================
+# AUTO-INGESTION (tự động ingest file từ thư mục — Windows path)
+# ============================================================================
+auto-ingestion:
+  enabled: false
+  input-dir: "C:\\Users\\khuetech\\Documents\\Input"
+  processing-dir: "C:\\Users\\khuetech\\Documents\\Input\\.processing"
+  failed-dir: "C:\\Users\\khuetech\\Documents\\Input\\.failed"
+  poller-delay-ms: 5000
+  file-stable-seconds: 20
+  max-messages-per-poll: 50
+  # Số lần gửi lại RAG khi thất bại (0 = không retry).
+  max-retry-attempts: 3
+  # File có extension không nằm trong danh sách này bị BỎ QUA hoàn toàn
+  # (không move, không tạo record DB, không gọi RAG) để tránh loop lỗi.
+  allowed-extensions:
+    - "txt"
+    - "pdf"
+    - "doc"
+    - "docx"
+    - "html"
+    - "htm"
+    - "md"
+    - "csv"
+  access-level: "GLOBAL"
+  from-source: "SYSTEM"
+  delete-local-after-success: true
+
+# ============================================================================
+# MAINTENANCE (giới hạn retry cho scheduler — tránh retry vô hạn)
+# ============================================================================
+maintenance:
+  max-delete-retries: 5
+  max-dispatch-retries: 5
+  # Lỗi TẠM THỜI liên tiếp >= ngưỡng này -> scheduler đánh FAILED.
+  # (Lỗi 404 job-not-found là vĩnh viễn, xử lý ngay, không đếm.)
+  max-status-sync-failures: 5
+  # Job kẹt non-final lâu hơn số phút này -> đánh FAILED (chống poll vô hạn).
+  max-status-stale-minutes: 180
+
+# ============================================================================
+# SECURITY (bổ sung ngoài RBAC)
+# ============================================================================
+security:
+  # Username được phép truy cập System Setting & System Health admin APIs
+  # (bỏ qua Role/Permission). Để trống -> fallback ["root"].
+  admin-allowed-usernames:
+    - "root"
+    - "admin"
+  # CORS: "" = cho phép TẤT CẢ origin (chỉ dùng cho dev/test).
+  # Production BẮT BUỘC liệt kê domain FE, hỗ trợ wildcard: "https://*.example.com"
+  allowed-origins: ""
+
+# ============================================================================
+# LDAP (login/đồng bộ user qua OTP Service)
+# ============================================================================
+ldap:
+  default-org-id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+  default-role-id: "a1b2c3d4-0003-4000-8000-000000000001"
+  update-on-login: false
+  sync:
+    enabled: false
+    cron: "0 0 2 * * ?"
+
+# ============================================================================
+# SHARE LINK (chia sẻ công khai Topic/Notebook read-only)
+# ============================================================================
+share:
+  base-url: ""
+  default-expiry-days:
+  max-expiry-days: 365
+  token-length: 32
+
+# ============================================================================
+# SSE (Server-Sent Events realtime) — quan trọng khi test chat RAG
+# ============================================================================
+# Một kết nối SSE tự đóng sau 30 phút (1800000 ms). FE chủ động mở lại.
+# Khi test qua Grafana/Loki, log SSE disconnect sẽ thấy rõ ở đây.
+sse:
+  timeout-ms: 1800000
+
+# ============================================================================
+# SPRINGDOC / SWAGGER UI (tiện test API bằng tay khi debug)
+# ============================================================================
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

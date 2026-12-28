@@ -4,7 +4,7 @@ Hướng dẫn cho AI agents làm việc trong repo `core-service`.
 
 ## Tech stack
 - **Spring Boot 4.0.6** + **Java 25** (Temurin 25)
-- **Maven** multi-module: `core` (main), `common` (shared), `admin-server` (Spring Boot Admin)
+- **Maven** multi-module: `core` (main), `common` (shared)
 - **PostgreSQL** + Flyway migrations (`core/src/main/resources/db/migration/`)
 - **Redis** cache, **MinIO** object storage
 - **Spring Security** OAuth2 Resource Server + JWT (Nimbus JOSE)
@@ -67,7 +67,6 @@ Hướng dẫn cho AI agents làm việc trong repo `core-service`.
 ## Modules
 - `core/` — toàn bộ business logic, REST API
 - `common/` — shared util (`ai.util`)
-- `admin-server/` — Spring Boot Admin server (monitoring)
 
 ## Testing
 - Hiện chưa có unit test convention rõ ràng. Manual test qua Postman/Swagger UI (`/swagger-ui/**`)
@@ -124,6 +123,9 @@ Hướng dẫn cho AI agents làm việc trong repo `core-service`.
 - Alert rules Prometheus: `monitoring/prometheus/rules/core-service.yml` (app down, 5xx, p95, heap)
 - Alertmanager: `monitoring/alertmanager/alertmanager.yml` (receivers TODO khi cần email/Slack)
 - Grafana alert qua UI (provisioning file không hoạt động trên Grafana 13)
+- **Dashboard đọc thẳng PostgreSQL** (`core-service-data`, uid `core-service-data`): số liệu nghiệp vụ (topic/notebook/draft + message theo thời gian) lấy trực tiếp từ bảng thật thay vì metric. Datasource `postgres-core` provision trong `monitoring/grafana/provisioning/datasources/datasource.yml`, biến `DB_*` khai báo ở `monitoring/.env` + `environment:` của service `grafana`. Xem `docs/grafana-postgres-dashboard.md`.
+- **Migration V37** thêm `idx_message_created_at` + `idx_message_type_created_at` — bắt buộc cho panel time series (V1 không có index nào trên `message.created_at`, trước V37 mọi query đều seq scan).
+- **Giám sát UP/DOWN đa máy chủ** bằng `blackbox_exporter` (`monitoring/blackbox/`) — MỘT exporter duy nhất probe mọi service trong LAN, KHÔNG cài gì trên các máy chủ khác. Target khai báo ở `monitoring/prometheus/targets/servers.yml` (`file_sd_configs`, sửa **không cần restart**). Dashboard `uid=blackbox-targets`. Alert `BlackboxTargetDown`/`BlackboxHttpDownPortOpen`/`BlackboxExporterDown` thay `CoreServiceDown`/`CoreServiceHealthDown` (đã xoá để tránh trùng nguồn up/down). Retention Prometheus 90d. Xem `docs/blackbox-monitoring.md`. **ĐÃ BỎ** agent Node.js ghi PostgreSQL (`health-agent/`) — lý do: cần credential DB trên từng server, không phát hiện được agent chết, và fallback TCP che giấu lỗi app (HTTP 503 nhưng port mở vẫn báo UP).
 
 ## Quét lỗ hổng bảo mật (OWASP Dependency-Check)
 - `./mvnw dependency-check:aggregate` (hoặc `./mvnw -Psecurity-scan verify -DskipTests`) → report ở `target/dependency-check-report.{html,json,sarif}`

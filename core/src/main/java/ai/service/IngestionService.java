@@ -36,6 +36,8 @@ import ai.exception.IngestionServiceException;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.annotation.Timed;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @Service
@@ -73,6 +75,8 @@ public class IngestionService {
         return uploadRag(file, fileId, userId, username, uniId, unitName, visibility, null);
     }
 
+    @Counted(value = "ingestion.upload.rag.calls", description = "Số lần gọi RAG upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.rag", description = "Thời gian gọi RAG upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload RAG file: {0}")
     public IngestionUploadResponseDto uploadRag(MultipartFile file, String fileId, String userId, String username, String uniId, String unitName, DataScope visibility, String callbackUrl) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -126,6 +130,8 @@ public class IngestionService {
         return uploadRag(fileBytes, fileName, fileId, userId, username, unitId, unitName, visibility, null);
     }
 
+    @Counted(value = "ingestion.upload.rag.calls", description = "Số lần gọi RAG upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.rag", description = "Thời gian gọi RAG upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload RAG file: {0}")
     public IngestionUploadResponseDto uploadRag(byte[] fileBytes, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String callbackUrl) {
         ByteArrayResource fileResource = new ByteArrayResource(fileBytes) {
@@ -183,6 +189,8 @@ public class IngestionService {
      * @param callbackUrl
      * @return
      */
+    @Counted(value = "ingestion.upload.rag.calls", description = "Số lần gọi RAG upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.rag", description = "Thời gian gọi RAG upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload RAG file: {0}")
     public IngestionUploadResponseDto uploadRag(InputStream inputStream, long size, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String callbackUrl) {
         InputStreamResource fileResource = newInputStreamResource(inputStream, size, fileName);
@@ -252,6 +260,8 @@ public class IngestionService {
      * @param callbackUrl
      * @return
      */
+    @Counted(value = "ingestion.upload.rag.calls", description = "Số lần gọi RAG upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.rag", description = "Thời gian gọi RAG upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload RAG file: {0}")
     public IngestionUploadResponseDto uploadRag(File file, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String callbackUrl) {
         FileSystemResource fileResource = new FileSystemResource(file) {
@@ -301,6 +311,8 @@ public class IngestionService {
         return uploadChat(file, fileId, userId, username, uniId, unitName, visibility, topicId, null);
     }
 
+    @Counted(value = "ingestion.upload.chat.calls", description = "Số lần gọi RAG chat-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.chat", description = "Thời gian gọi RAG chat-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload chat file: {0}")
     public IngestionUploadResponseDto uploadChat(MultipartFile file, String fileId, String userId, String username, String uniId, String unitName, DataScope visibility, String topicId, String callbackUrl) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -335,6 +347,8 @@ public class IngestionService {
         }
     }
 
+    @Counted(value = "ingestion.upload.chat.calls", description = "Số lần gọi RAG chat-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.chat", description = "Thời gian gọi RAG chat-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload chat file: {0}")
     public IngestionUploadResponseDto uploadChat(InputStream inputStream, long size, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String topicId, String callbackUrl) {
         InputStreamResource fileResource = newInputStreamResource(inputStream, size, fileName);
@@ -375,6 +389,8 @@ public class IngestionService {
         return uploadChat(fileBytes, fileName, fileId, userId, username, unitId, unitName, visibility, topicId, null);
     }
 
+    @Counted(value = "ingestion.upload.chat.calls", description = "Số lần gọi RAG chat-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.chat", description = "Thời gian gọi RAG chat-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload chat file: {0}")
     public IngestionUploadResponseDto uploadChat(byte[] fileBytes, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String topicId, String callbackUrl) {
         ByteArrayResource fileResource = new ByteArrayResource(fileBytes) {
@@ -421,6 +437,8 @@ public class IngestionService {
         return uploadNoteBook(file, fileId, userId, username, uniId, unitName, visibility, notebookId, null);
     }
 
+    @Counted(value = "ingestion.upload.notebook.calls", description = "Số lần gọi RAG notebook-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.notebook", description = "Thời gian gọi RAG notebook-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload notebook file: {0}")
     public IngestionUploadResponseDto uploadNoteBook(MultipartFile file, String fileId, String userId, String username, String uniId, String unitName, DataScope visibility, String notebookId, String callbackUrl) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -455,6 +473,8 @@ public class IngestionService {
         }
     }
 
+    @Counted(value = "ingestion.upload.notebook.calls", description = "Số lần gọi RAG notebook-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.notebook", description = "Thời gian gọi RAG notebook-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload notebook file: {0}")
     public IngestionUploadResponseDto uploadNoteBook(InputStream inputStream, long size, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String notebookId, String callbackUrl) {
         InputStreamResource fileResource = newInputStreamResource(inputStream, size, fileName);
@@ -495,6 +515,8 @@ public class IngestionService {
         return uploadNoteBook(fileBytes, fileName, fileId, userId, username, unitId, unitName, visibility, notebookId, null);
     }
 
+    @Counted(value = "ingestion.upload.notebook.calls", description = "Số lần gọi RAG notebook-upload (kể cả thất bại)")
+    @Timed(value = "ingestion.upload.notebook", description = "Thời gian gọi RAG notebook-upload")
     @Audited(action = AuditAction.UPLOAD, resource = AuditResource.DATA_INGESTION, description = "Upload notebook file: {0}")
     public IngestionUploadResponseDto uploadNoteBook(byte[] fileBytes, String fileName, String fileId, String userId, String username, String unitId, String unitName, DataScope visibility, String notebookId, String callbackUrl) {
         ByteArrayResource fileResource = new ByteArrayResource(fileBytes) {
@@ -555,6 +577,8 @@ public class IngestionService {
      * @param jobId ID của ingestion job cần kiểm tra trạng thái
      * @return trạng thái hiện tại của job
      */
+    @Counted(value = "ingestion.job.status.calls", description = "Số lần poll trạng thái job ingestion (kể cả 404/lỗi)")
+    @Timed(value = "ingestion.job.status", description = "Thời gian poll trạng thái job ingestion")
     @Audited(action = AuditAction.READ, resource = AuditResource.DATA_INGESTION, description = "Get ingestion job status: {0}")
     public IngestionStatusResponseDto getJobStatus(UUID jobId) {
         try {
@@ -593,6 +617,8 @@ public class IngestionService {
      * @param fileId
      * @return
      */
+    @Counted(value = "ingestion.delete.rag.calls", description = "Số lần xoá file trên RAG (kể cả thất bại)")
+    @Timed(value = "ingestion.delete.rag", description = "Thời gian xoá file trên RAG")
     @Audited(action = AuditAction.DELETE, resource = AuditResource.DATA_INGESTION, description = "Delete RAG file: {0}")
     public IngestionDeleteResponseDto deleteFileRag(String fileId) {
         try {

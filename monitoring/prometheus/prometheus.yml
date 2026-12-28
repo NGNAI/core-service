@@ -24,19 +24,111 @@ scrape_configs:
       - targets:
           # App chạy trên host (không phải container) → dùng host.docker.internal trên Windows/Mac.
           # Nếu app chạy trên máy khác, đổi sang IP máy đó.
-          # PORT 8080 MẶC ĐỊNH (profile null), 8081 CHỈ dùng khi chạy profile "win".
-          # PROMETHEUS_APP_PORT truyền từ docker-compose (env, mặc định 8080).
-          - "host.docker.internal:${PROMETHEUS_APP_PORT:-8080}"
+          #
+          # ⚠️ PROMETHEUS KHÔNG EXPAND BIẾN MÔI TRƯỜNG trong static_configs.
+          # Trước đây dùng "${PROMETHEUS_APP_PORT:-8080}" -> Prometheus coi đó là
+          # chuỗi literal và báo lỗi:
+          #   'invalid port ":-8080}" after host ... too many colons'
+          # => target luôn DOWN. BẮT BUỘC hardcode port ở đây.
+          #
+          # 8081 = profile `win` / `monitoring` (application-win.yml, application-monitoring.yml)
+          # 8080 = profile mặc định (application.yml)
+          - "host.docker.internal:8081"
         labels:
           application: "NGN AI core"
           module: "core"
-    # Basic auth: user monitor / password từ env ACTUATOR_USER_PASSWORD của app (mặc định changeme - dev).
-    # Ưu tiên dùng password_file khi production (đặt trong bind mount, chmod 600).
-    # LƯU Ý: Prometheus đọc file env tại lúc start, KHÔNG expand biến env vào password field
-    # một cách đáng tin cậy — vì vậy dùng giá trị mặc định "changeme" cho dev, production dùng password_file.
+    # Basic auth: user monitor / password khớp env ACTUATOR_USER_PASSWORD của app.
+    #
+    # ⚠️ HARDCODE CÓ CHỦ Ý — đây là mật khẩu CHỈ ĐỌC metrics (`monitor`), KHÔNG
+    #    phải DB/admin password. Prometheus KHÔNG hỗ trợ ${ENV} trong config
+    #    (bản 3.13.2 không có `--config.expand-env` — đã kiểm chứng bằng
+    #    `prometheus --help-long`), nên mọi cách khác đều cần bước trung gian
+    #    (script sync / secret mount) → phiền hơn và dễ lệch config gây 401.
+    #
+    # Đánh đổi đã chấp nhận:
+    #   - Password nằm trong git history (khó xoá sạch nếu sau này đổi ý).
+    #   - Đổi password phải sửa CẢ 2 nơi: file này + env ACTUATOR_USER_PASSWORD
+    #     của app (.env hoặc env container) → nếu lệch, core-service target DOWN (401).
+    #
+    # Nếu triển khai production quy mô lớn, đổi sang:
+    #   password_file: "/etc/prometheus/actuator_password.txt"
+    # (mount từ Docker/K8s Secret → đổi password không cần sửa file trong repo).
+    #
+    # Giá trị app đang dùng: ApplicationConfig#actuatorUserDetailsService
+    # (@Value("${ACTUATOR_USER_PASSWORD:changeme}")).
     basic_auth:
       username: "monitor"
       password: "changeme"
+
+  # ==========================================================================
+  # BLACKBOX — kiểm tra UP/DOWN của các service trên nhiều máy chủ
+  # ==========================================================================
+  # Kiến trúc: MỘT blackbox_exporter duy nhất (service `blackbox` trong
+  # docker-compose) thực hiện probe tới mọi target trong LAN. Trên các máy
+  # chủ khác KHÔNG cần cài gì.
+  #
+  # Luồng:  Prometheus --scrape /probe?target=X--> blackbox --probe--> X
+  #         blackbox trả metric probe_success / probe_duration_seconds / ...
+  #
+  # Target KHÔNG khai báo ở đây mà ở `prometheus/targets/servers.yml`
+  # (file_sd_configs → thêm máy mới chỉ cần sửa file đó, KHÔNG restart).
+  #
+  # 2 job dưới đây dùng CHUNG file target và lọc theo label probe_type,
+  # nhờ vậy `targets` có thể là URL đầy đủ (http) hoặc host:port (tcp).
+  # --------------------------------------------------------------------------
+
+  # ── HTTP: probe_success = 1 khi endpoint trả 2xx ──────────────────────────
+  - job_name: "blackbox-http"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/*.yml
+        refresh_interval: 5s
+    relabel_configs:
+      # Chỉ lấy target có probe_type: http
+      - source_labels: [probe_type]
+        regex: "http"
+        action: keep
+      # target gốc (URL đầy đủ) → tham số ?target= của /probe
+      - source_labels: [__address__]
+        target_label: __param_target
+      # instance = URL target (KHÔNG phải địa chỉ exporter) — nếu không, mọi
+      # service trên cùng 1 server sẽ hiện cùng một instance và dashboard
+      # không phân biệt được. Đây là gotcha phổ biến của blackbox.
+      - source_labels: [__address__]
+        target_label: instance
+      # Địa chỉ exporter thực hiện probe → ghi đè __address__ để scrape
+      - source_labels: [exporter]
+        target_label: __address__
+      # Cho phép override module theo từng target (vd http_2xx_insecure)
+      - source_labels: [module]
+        target_label: __param_module
+
+  # ── TCP: probe_success = 1 khi mở được TCP handshake ─────────────────────
+  - job_name: "blackbox-tcp"
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/*.yml
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: [probe_type]
+        regex: "tcp"
+        action: keep
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [exporter]
+        target_label: __address__
 
   # Option: tự scrape chính Prometheus để kiểm tra health của nó
   - job_name: "prometheus"

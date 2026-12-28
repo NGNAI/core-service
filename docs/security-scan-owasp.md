@@ -25,11 +25,11 @@ Report sinh ra trong `target/`:
 
 ## Vì sao dùng `aggregate` chứ không phải `check`
 
-Repo là Maven multi-module (`core`, `common`, `admin-server`).
+Repo là Maven multi-module (`core`, `common`).
 
 - `check` chạy **theo từng module** → mỗi module sinh một report riêng. Khi gọi
   `./mvnw dependency-check:check` từ thư mục gốc, chỉ có project root
-  (`packaging=pom`) được chạy, còn 3 module con **bị bỏ qua hoàn toàn**.
+  (`packaging=pom`) được chạy, còn các module con **bị bỏ qua hoàn toàn**.
 - `aggregate` là aggregator mojo, chạy **một lần duy nhất ở pom gốc** và gom
   dependency của cả reactor → **một report duy nhất** cho toàn dự án.
 
@@ -37,7 +37,7 @@ Bắt buộc phải có `<inherited>false</inherited>`, nếu không module con 
 aggregator mojo và Maven sẽ báo lỗi.
 
 Kiểm chứng: report hiện tại quét được 136 dependency, bao gồm `org.example:common`
-và `spring-boot-admin-server` của các module con.
+của module con.
 
 ## NVD API key (nên có)
 
@@ -193,7 +193,6 @@ Sau: **0 CVE** trên 135 dependency.
 | httpclient5 | 5.5.2 | **5.6.4** | override pom gốc (Boot không nâng) |
 | httpcore5 | 5.3.6 | **5.4.3** | override pom gốc (Boot không nâng) |
 | swagger-ui webjar | 5.18.3 | **5.34.1** | override pom gốc (DOMPurify 3.1.6 → 3.40.0) |
-| spring-boot-admin | 4.0.3 / 4.0.4 | **4.1.4** | sửa trực tiếp (moment.js 2.30.1 → 2.31.0) |
 | kotlin-stdlib-common | 1.9.10 (kéo bởi okio) | **loại bỏ** | exclude khỏi `okio-jvm` |
 
 ### 3 bẫy quan trọng khi nâng cấp

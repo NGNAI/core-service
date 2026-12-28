@@ -80,7 +80,6 @@ core/
 
 ## Key Dependencies
 - Spring Web, Data JPA, Security, Batch, Validation
-- Spring Boot Admin Client
 - PostgreSQL driver
 - Redis starter
 - MinIO client
@@ -92,6 +91,6 @@ core/
 1. **Database**: PostgreSQL with JPA/Hibernate
 2. **Caching**: Redis
 3. **Storage**: MinIO object storage
-4. **Monitoring**: Spring Boot Admin
+4. **Monitoring**: Actuator + Prometheus + Grafana + Loki
 5. **Documentation**: OpenAPI/Swagger
 6. **Security**: OAuth2 Resource Server with JWT

@@ -125,13 +125,14 @@ The application exposes Actuator endpoints for monitoring:
 - `/actuator/beans` - Spring beans
 - `/actuator/env` - Environment properties
 
-### Spring Boot Admin
-The admin server provides:
-- Application status monitoring
-- Health checks
-- Metrics collection
-- Log viewing
-- Thread dumps
+### Prometheus + Grafana + Loki
+Bộ giám sát đóng gói trong `monitoring/` cung cấp:
+- Thu thập chỉ số (Prometheus)
+- Dashboard trực quan (Grafana)
+- Gom log tập trung (Loki)
+- Cảnh báo (Alertmanager)
+
+Xem `docs/monitoring-prometheus-grafana.md` và `monitoring/README.md`.
 
 ## CI/CD Pipeline
 
