@@ -130,6 +130,9 @@ rag:
 ingestion:
   url: "http://192.168.30.73:8000"
   read-timeout-ms: 180000
+  # Endpoint health của Ingestion Service (KHÔNG phải /health — path đúng là /api/health).
+  # Sai path → 404 → indicator DOWN → /actuator/health trả 503 → blackbox báo DOWN.
+  health-path: "/api/health"
 
 # Cấu hình cho MinIO (dùng để lưu trữ file đính kèm, notebook source, v.v.)
 minio:
@@ -169,7 +172,7 @@ integration:
 
 # Cấu hình cho tính năng tự động ingest dữ liệu từ file (auto-ingestion)
 auto-ingestion:
-  enabled: true
+  enabled: false
   input-dir: "C:\\Users\\khuetech\\Documents\\Input"
   processing-dir: "C:\\Users\\khuetech\\Documents\\Input\\.processing"
   failed-dir: "C:\\Users\\khuetech\\Documents\\Input\\.failed"

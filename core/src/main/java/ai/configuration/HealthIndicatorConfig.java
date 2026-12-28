@@ -23,16 +23,26 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  *   <li>{@code minio} — kiểm tra kết nối MinIO</li>
  *   <li>{@code ragApi} — kiểm tra RagAPI endpoint /health</li>
- *   <li>{@code ingestionApi} — kiểm tra IngestionAPI endpoint /health</li>
+ *   <li>{@code ingestionApi} — kiểm tra IngestionAPI (path cấu hình qua
+ *       {@code ingestion.health-path}, mặc định {@code /api/health})</li>
  * </ul>
  * Các indicator này xuất hiện trong Spring Boot Actuator {@code /actuator/health}
  * và được hiển thị chi tiết qua Actuator health endpoint.
+ *
+ * ⚠️ LƯU Ý VẬN HÀNH: bất kỳ indicator nào DOWN sẽ làm {@code /actuator/health}
+ * trả HTTP 503 (dù app vẫn phục vụ request bình thường) → blackbox probe báo
+ * service DOWN và alert BlackboxTargetDown firing. Vì vậy path phải đúng theo
+ * từng môi trường. Nếu muốn tách "app còn sống" khỏi "dependency lỗi", probe
+ * {@code /actuator/health/liveness} thay vì aggregate.
  */
 @Slf4j
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @Configuration
 public class HealthIndicatorConfig {
+
+    /** Path health mặc định của Ingestion Service (KHÔNG phải /health). */
+    static final String DEFAULT_INGESTION_HEALTH_PATH = "/api/health";
 
     AppProperties appProperties;
 
@@ -104,9 +114,14 @@ public class HealthIndicatorConfig {
     }
 
     /**
-     * Health indicator cho IngestionAPI — gọi GET /health.
-     * IngestionAPI response: {@code {"status":"ok","version":"4.0.0","role":"ingestion"}}
-     * Trạng thái UP khi response chứa status = "ok", DOWN khi lỗi hoặc response không hợp lệ.
+     * Health indicator cho IngestionAPI.
+     *
+     * ⚠️ Path KHÔNG hardcode {@code /health} nữa: Ingestion Service hiện expose
+     * health tại {@code /api/health} (kiểm chứng: /health → 404, /api/health → 200).
+     * Path đọc từ {@code ingestion.health-path}, mặc định {@code /api/health}.
+     *
+     * IngestionAPI response: {@code {"status":"ok","llm":"...","database":"..."}}
+     * Trạng thái UP khi response chứa status = "ok".
      */
     @Bean
     public HealthIndicator ingestionApiHealthIndicator(RestClient ingestionRestClient) {
@@ -115,22 +130,29 @@ public class HealthIndicatorConfig {
             if (ingestion == null || ingestion.getUrl() == null || ingestion.getUrl().isBlank()) {
                 return Health.down().withDetail("error", "IngestionAPI URL chưa cấu hình").build();
             }
+            String healthPath = (ingestion.getHealthPath() == null || ingestion.getHealthPath().isBlank())
+                    ? DEFAULT_INGESTION_HEALTH_PATH
+                    : ingestion.getHealthPath().trim();
+            // Cho phép cấu hình có hoặc không có '/' đầu
+            if (!healthPath.startsWith("/")) {
+                healthPath = "/" + healthPath;
+            }
             try {
                 Map<String, Object> response = ingestionRestClient.get()
-                        .uri("/health")
+                        .uri(healthPath)
                         .retrieve()
                         .body(new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
                 boolean ok = response != null && "ok".equalsIgnoreCase(String.valueOf(response.get("status")));
                 Health.Builder builder = ok ? Health.up() : Health.down();
-                builder.withDetail("url", ingestion.getUrl() + "/health");
+                builder.withDetail("url", ingestion.getUrl() + healthPath);
                 if (response != null) {
                     builder.withDetail("response", response);
                 }
                 return builder.build();
             } catch (Exception e) {
-                log.warn("IngestionAPI health check thất bại: {}", e.getMessage());
+                log.warn("IngestionAPI health check thất bại ({}): {}", healthPath, e.getMessage());
                 return Health.down(e)
-                        .withDetail("url", ingestion.getUrl() + "/health")
+                        .withDetail("url", ingestion.getUrl() + healthPath)
                         .withDetail("error", e.getMessage())
                         .build();
             }

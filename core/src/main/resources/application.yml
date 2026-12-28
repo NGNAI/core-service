@@ -269,9 +269,15 @@ rag:
 # ============================================================================
 # - ingestion.url: địa chỉ service ingest/tách nội dung file.
 # - read-timeout-ms: timeout đọc response (ms). File lớn cần xử lý lâu -> để cao.
+# - health-path: endpoint health của Ingestion Service, dùng bởi
+#   HealthIndicatorConfig#ingestionApiHealthIndicator.
+#   ⚠️ Ingestion Service hiện expose tại `/api/health` (KHÔNG phải `/health`).
+#   Nếu sai path → 404 → indicator DOWN → /actuator/health trả 503 → blackbox
+#   báo core-service DOWN dù app vẫn chạy. Đổi prefix bên ingestion thì đổi ở đây.
 ingestion:
   url: "http://192.168.30.73:8000"
   read-timeout-ms: 180000
+  health-path: "${INGESTION_HEALTH_PATH:/api/health}"
 
 # ============================================================================
 # MINIO (lưu trữ đối tượng - file đính kèm, notebook source...)
@@ -362,7 +368,7 @@ integration:
 # - access-level / from-source: gán quyền/nhãn mặc định cho dữ liệu ingest.
 # - delete-local-after-success: true = xóa file local sau khi đẩy thành công.
 auto-ingestion:
-  enabled: true
+  enabled: false
   input-dir: "D:/input"
   processing-dir: "D:/input/.processing"
   failed-dir: "D:/input/.failed"

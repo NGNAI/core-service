@@ -73,6 +73,22 @@ public class AppProperties {
     public static class Ingestion {
         String url;
         Long readTimeoutMs;
+        /**
+         * Path endpoint health của Ingestion Service.
+         *
+         * ⚠️ Mặc định {@code /api/health} — KHÔNG phải {@code /health}.
+         * Ingestion Service hiện expose health tại {@code /api/health}
+         * (kiểm chứng: GET /health → 404, GET /api/health → 200
+         *  body {"status":"ok","llm":"...","database":"...","storage":"..."}).
+         *
+         * Trước đây code hardcode {@code /health} → luôn 404 → health indicator
+         * DOWN → {@code /actuator/health} trả 503 → blackbox báo core-service DOWN
+         * dù app vẫn chạy bình thường.
+         *
+         * Đặt thành cấu hình để mỗi môi trường / lần đổi prefix của Ingestion
+         * Service không phải sửa code.
+         */
+        String healthPath;
     }
 
     @Data
