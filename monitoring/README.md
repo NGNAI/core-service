@@ -27,6 +27,7 @@ Mở Grafana → vào thẳng **Monitoring Overview** (dashboard trang chủ):
 | **1. Core Service** | `spring-boot-core` | JVM, thread, GC, HTTP latency |
 | | `core-service-business` | Auth, RAG chat, ingestion, OTP |
 | | `core-service-data` | **Số liệu nghiệp vụ từ PostgreSQL**: số topic/notebook/draft, lượng message theo thời gian |
+| | `loki-core-service` | **Log từ Loki**: volume theo level/host, top class/thread, exception, audit trail |
 | | `core-service-alerting` | Alert firing, rule, notification |
 | | `core-service-audit` | Đăng nhập thất bại, brute-force (Loki) |
 | **2. Infrastructure** | `blackbox-targets` | Timeline UP/DOWN dịch vụ đa máy chủ |

@@ -14,6 +14,7 @@ Dashboard được provision từ file JSON, chia làm **3 folder** theo mục �
 | **1. Core Service** | `core-service/` | Spring Boot — core-service | `spring-boot-core` |
 | | | Business Metrics — core-service | `core-service-business` |
 | | | **Business Data — core-service (PostgreSQL)** | `core-service-data` |
+| | | **Loki — core-service (log)** | `loki-core-service` |
 | | | Alerting — core-service | `core-service-alerting` |
 | | | Audit Security — core-service | `core-service-audit` |
 | **2. Infrastructure** | `infrastructure/` | Blackbox — UP/DOWN dịch vụ | `blackbox-targets` |
@@ -189,6 +190,7 @@ monitoring/grafana/provisioning/dashboards/
 │   ├── spring-boot-core.json
 │   ├── business-metrics-core-service.json
 │   ├── business-data-core-service.json      # ★ đọc thẳng PostgreSQL
+│   ├── loki-core-service.json               # ★ dashboard Loki riêng (xem docs/grafana-loki-dashboard.md)
 │   ├── alerting-core-service.json
 │   └── audit-security-core-service.json
 └── infrastructure/

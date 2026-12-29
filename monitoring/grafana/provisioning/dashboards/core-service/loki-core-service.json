@@ -1,0 +1,1631 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Dashboard RIÊNG cho Loki — khớp đúng schema label mà core-service đang push (không dùng label của Promtail).\n\n⚠️ ĐỌC TRƯỚC KHI SỬA:\n  • Loki của repo này chỉ có 4 label: app / host / level / service_name.\n  • KHÔNG có job, instance, container, pod, namespace, filename → mọi query kiểu `{job=\"...\"}` sẽ ra 0 kết quả (đây là lý do dashboard import từ grafana.com bị trắng).\n  • label `level` VIẾT HOA: INFO / WARN / ERROR. `level=\"error\"` (chữ thường) ra 0 dòng.\n  • Message là PLAINTEXT dạng Logback PatternLayout (`%d [%thread] %-5level %logger - %msg`), KHÔNG phải JSON → dùng `| pattern` chứ không dùng `| json`.\n  • Riêng audit log dùng logfmt (`action=\"LOGIN\" status=FAILED ...`) → dùng `| logfmt`.\n  • Log KHÔNG chứa request_id (%X{request_id} không nằm trong <message> của appender LOKI) → không làm panel trace theo request_id.\n  • Giới hạn Loki: max_query_length = 30d1h → chọn time range > 30 ngày sẽ lỗi 400.\n\nVolume tham chiếu: ~85.000 dòng/30 ngày, trong đó ERROR chỉ ~11 dòng → panel ERROR thưa là BÌNH THƯỜNG, không phải lỗi dashboard.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "core-service"
+      ],
+      "targetBlank": false,
+      "title": "Core Service",
+      "tooltip": "Các dashboard của core-service",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 200,
+      "panels": [],
+      "title": "① Tổng quan log",
+      "type": "row",
+      "description": "Các con số TUYỆT ĐỐI trong khoảng thời gian đang chọn (dùng $__range). Đổi time range ở góc trên phải."
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Tổng số dòng log app đã đẩy lên Loki trong khoảng thời gian đang xem.\n\nNếu = 0: kiểm tra `logging.loki.level` trong application.yml (mặc định OFF) và `LOGGING_LOKI_LEVEL` env.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "chưa có log"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 201,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=~\"$app\", host=~\"$host\"}[$__range])) or vector(0)",
+          "legendFormat": "Tổng log",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Tổng log",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng mức ERROR.\n\n⚠️ `level=\"ERROR\"` viết HOA — Loki label phân biệt hoa/thường, `level=\"error\"` sẽ ra 0.\n\n`or vector(0)` để hiện 0 thay vì No data (0 lỗi là thông tin CÓ nghĩa).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 202,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=~\"$app\", host=~\"$host\", level=\"ERROR\"}[$__range])) or vector(0)",
+          "legendFormat": "ERROR",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "ERROR",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng mức WARN. WARN tăng đột biến thường là dấu hiệu sớm TRƯỚC khi ERROR xuất hiện (retry, fallback, timeout).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 500
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 203,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=~\"$app\", host=~\"$host\", level=\"WARN\"}[$__range])) or vector(0)",
+          "legendFormat": "WARN",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "WARN",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng mức INFO. Đây là phần lớn volume log (scheduler, request bình thường).\n\nINFO tăng vọt bất thường có thể do: scheduler chạy dày hơn, log level bị hạ xuống DEBUG nhầm, hoặc loop retry.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 204,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=~\"$app\", host=~\"$host\", level=\"INFO\"}[$__range])) or vector(0)",
+          "legendFormat": "INFO",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "INFO",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Tỉ lệ ERROR trên tổng log (%).\n\nĐây là chỉ số SỨC KHOẺ ổn định hơn số tuyệt đối: volume log có thể tăng vì nhiều request hơn (tốt), nhưng tỉ lệ ERROR tăng mới là xấu.\n\n⚠️ TẠI SAO PHẢI CÓ `or vector(0)` Ở TỬ SỐ: khi không có dòng ERROR nào, Loki trả về KHÔNG CÓ SERIES (không phải giá trị 0) → phép chia thành rỗng → panel hiện \"chưa có log\" dù thực tế tổng log > 0. `or vector(0)` ép tử số = 0 để ra `0%`.\n\n⚠️ Volume nhỏ (~120 dòng/giờ) làm tỉ lệ này NHẢY MẠNH (1 lỗi / 100 dòng = 1%). Đừng alert theo panel này, hãy alert theo `CoreServiceHighErrorRate` (Prometheus) hoặc đếm tuyệt đối.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "chưa có log"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 2,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 205,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "(sum(count_over_time({app=~\"$app\", host=~\"$host\", level=\"ERROR\"}[$__range])) or vector(0)) / sum(count_over_time({app=~\"$app\", host=~\"$host\"}[$__range])) * 100",
+          "legendFormat": "Tỉ lệ ERROR",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Tỉ lệ ERROR",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng log có chứa chuỗi `Exception` (bất kỳ mức nào — thường là WARN do ExceptionHandlerExceptionResolver, hoặc ERROR do GlobalException).\n\n⚠️ Đây là TÌM THEO TEXT (`|=`), không phải label. Đếm được cả exception bị nuốt ở mức WARN — hữu ích vì ERROR chỉ ~11 dòng/30 ngày nên nhìn ERROR thuần sẽ bỏ sót lỗi.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "0"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 20
+              },
+              {
+                "color": "red",
+                "value": 200
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "id": 206,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=~\"$app\", host=~\"$host\"} |= \"Exception\"[$__range])) or vector(0)",
+          "legendFormat": "Exception",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Dòng có Exception",
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 210,
+      "panels": [],
+      "title": "② Volume log theo thời gian",
+      "type": "row",
+      "description": "Panel tôn trọng time range + biến template. Dùng macro $__interval để Loki tự chọn bucket theo độ rộng khung thời gian."
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng log theo mức, xếp chồng theo thời gian.\n\n`$__interval` để Loki tự chọn bucket: chọn 1h thì bucket ~1m, chọn 7 ngày thì bucket ~1h — tránh query trả về quá nhiều điểm.\n\n⚠️ Đây là metric query (`sum by (level) (count_over_time(...))`), KHÔNG phải log query — nhanh hơn nhiều vì không trả nội dung log.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 75,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ERROR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "WARN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "INFO"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      },
+      "id": 211,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (level) (count_over_time({app=~\"$app\", host=~\"$host\", level=~\"$level\"}[$__interval]))",
+          "legendFormat": "{{level}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Log volume theo level",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số dòng log theo từng máy (label `host`).\n\n⚠️ Panel này sẽ thấy series RÁC tên `test` và `authtest` — đây là log do unit test / lần bật Loki thử đẩy vào (appender lấy `${HOSTNAME}` bị override). Chúng tồn tại tới hết retention (30 ngày) rồi tự biến mất. Không phải lỗi dashboard.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 8,
+        "h": 8
+      },
+      "id": 212,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (host) (count_over_time({app=~\"$app\", host=~\"$host\"}[$__interval]))",
+          "legendFormat": "{{host}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Log volume theo host",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Top 10 CLASS ghi log nhiều nhất.\n\n⚠️ Đây là điểm khác biệt CỐT LÕI so với dashboard dùng chung: `logger` KHÔNG phải label Loki mà phải TRÍCH từ nội dung log bằng `| pattern`:\n\n  `<_> <_> [<_>] <_> <logger> - <_>`\n   ↑date ↑time ↑thread ↑level  ↑logger   ↑msg\n\nPattern khớp đúng format Logback PatternLayout của app. Nếu ai đổi format log trong logback-spring.xml thì pattern này PHẢI đổi theo, nếu không panel sẽ trắng.\n\nDùng INSTANT + `[$__range]` để ra 1 thanh/tên thay vì vẽ đường theo thời gian (dễ đọc hơn).\n\n⚠️ CỬA SỔ CỐ ĐỊNH 7 NGÀY (không theo time range dashboard): `| regexp` phải PARSE từng dòng khớp filter. Đo thực tế: 7 ngày nhanh, **30 ngày vượt timeout 30s** của Grafana dataproxy → panel hiện \"No data\".\n\n⚠️ Đổi format log trong `logback-spring.xml` thì regexp này PHẢI đổi theo.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 15,
+        "w": 8,
+        "h": 8
+      },
+      "id": 213,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (logger) (count_over_time({app=~\"$app\", host=~\"$host\"} | regexp `^\\S+ \\S+ \\[(?P<thread>[^\\]]+)\\] (?P<level>\\w+)\\s+(?P<logger>\\S+) - ` [7d])))",
+          "legendFormat": "{{logger}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 class ghi log nhiều nhất",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Top 10 THREAD ghi log nhiều nhất.\n\nCÁCH ĐỌC quan trọng:\n  • `http-nio-8081-exec-N` → thread xử lý HTTP request. Nhiều log ở đây = traffic thật.\n  • `scheduling-N` → scheduler chạy nền (delete queue, sync ingestion status). Nếu scheduler chiếm top đầu → log đang bị \"rác\" bởi job định kỳ, nên hạ log level của scheduler xuống DEBUG để dễ thấy lỗi thật.\n  • `async-audit-N` → executor của AsyncConfig (audit log).\n\n⚠️ Thread name phụ thuộc cấu hình pool (xem AsyncConfig.setThreadNamePrefix) — đổi prefix thì panel vẫn chạy nhưng tên sẽ khác.\n\n⚠️ CỬA SỔ CỐ ĐỊNH 7 NGÀY (không theo time range dashboard): `| regexp` phải PARSE từng dòng khớp filter. Đo thực tế: 7 ngày nhanh, **30 ngày vượt timeout 30s** của Grafana dataproxy → panel hiện \"No data\".\n\n⚠️ Đổi format log trong `logback-spring.xml` thì regexp này PHẢI đổi theo.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 15,
+        "w": 8,
+        "h": 8
+      },
+      "id": 214,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (thread) (count_over_time({app=~\"$app\", host=~\"$host\"} | regexp `^\\S+ \\S+ \\[(?P<thread>[^\\]]+)\\] (?P<level>\\w+)\\s+(?P<logger>\\S+) - ` [7d])))",
+          "legendFormat": "{{thread}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 thread ghi log nhiều nhất",
+      "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "id": 220,
+      "panels": [],
+      "title": "③ Lỗi & cảnh báo",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "ERROR và WARN theo thời gian (xếp chồng).\n\n⚠️ Panel này KHÔNG dùng biến `$level` — nó cố định lọc ERROR|WARN vì mục đích là xem LỖI. Nếu dùng `$level` mà user chọn INFO thì panel này vô nghĩa.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ERROR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "WARN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "id": 221,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (level) (count_over_time({app=~\"$app\", host=~\"$host\", level=~\"ERROR|WARN\"}[$__interval]))",
+          "legendFormat": "{{level}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "ERROR / WARN theo thời gian",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Top CLASS EXCEPTION xuất hiện nhiều nhất.\n\nTrích tên class exception từ TEXT bằng `| regexp`:\n  `(?P<exception>[A-Za-z0-9_.]+Exception)`\n\n⚠️ Khác panel \"Top 10 class ghi log\": panel này chỉ đếm dòng CÓ chứa exception, nên tập trung đúng vào lỗi. Kết quả thực tế thường thấy:\n  • `ai.exception.GlobalException` → lỗi do app tự throw (ĐÁNG QUAN TÂM)\n  • `o.s.w.s.m.m.a.ExceptionHandlerExceptionResolver` → Spring resolve exception (WARN, thường kèm theo lỗi ở trên)\n  • `org.springframework.beans.factory.BeanCreationException` → lỗi khởi động\n\nNếu panel trắng trong range ngắn (1h) là bình thường — exception chỉ ~11 dòng/30 ngày. Chọn 7 ngày.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-RdYlGr"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "id": 222,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (exception) (count_over_time({app=~\"$app\", host=~\"$host\"} |= \"Exception\" | regexp `(?P<exception>[A-Za-z0-9_.]+Exception)` [$__range])))",
+          "legendFormat": "{{exception}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Top class exception",
+      "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "id": 230,
+      "panels": [],
+      "title": "④ Audit trail (logfmt)",
+      "type": "row",
+      "description": "Audit log KHÁC log thường: nó là logfmt (`action=\"LOGIN\" status=FAILED user=\"admin\" ip=\"...\"`) nên parse được bằng `| logfmt` và lọc theo từng field. Nguồn: logger AUDIT_TRAIL trong logback-spring.xml."
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Top username bị ĐĂNG NHẬP THẤT BẠI nhiều nhất trong **14 NGÀY GẦN NHẤT** (cửa sổ cố định, KHÔNG theo time range của dashboard).\n\n⚠️ VÌ SAO CỐ ĐỊNH 14 NGÀY: `| logfmt` phải PARSE từng dòng khớp text filter. Đo thực tế trên máy này:\n  • 14 ngày → 2,7 giây ✅\n  • 20 ngày → 17,6 giây ⚠️\n  • 30 ngày → vượt timeout 30s của Grafana dataproxy → panel hiện \"No data\" (KHÔNG phải lỗi filter)\n\n⚠️ Panel TRỐNG là bình thường: audit log chỉ 31 dòng / 30 ngày và tập trung ở 21/12. App chỉ đẩy audit lên Loki khi chạy profile `monitoring`.\n\n`| status=\"FAILED\"` phải đặt SAU `| logfmt` vì `status` là field được parse, không phải label.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-RdYlGr"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 8,
+        "h": 8
+      },
+      "id": 231,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (user) (count_over_time({app=~\"$app\"} |= \"audit\" | logfmt | status=\"FAILED\" | user != \"\" [14d])))",
+          "legendFormat": "{{user}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Top user đăng nhập thất bại",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Top IP gây đăng nhập thất bại trong **14 NGÀY GẦN NHẤT** (cửa sổ cố định — xem giải thích timeout ở panel bên trái).\n\nDùng để phát hiện brute-force từ MỘT nguồn: nếu 1 IP chiếm top với số lần lớn gấp nhiều lần các IP khác → nghi tấn công (xem alert `CoreServiceLoginFailureBurst` bên Prometheus).\n\n⚠️ Giá trị `0:0:0:0:0:0:0:1` là IPv6 loopback (localhost) — request test từ máy dev, không phải tấn công.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-RdYlGr"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 33,
+        "w": 8,
+        "h": 8
+      },
+      "id": 232,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (ip) (count_over_time({app=~\"$app\"} |= \"audit\" | logfmt | status=\"FAILED\" | ip != \"\" [14d])))",
+          "legendFormat": "{{ip}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Top IP đăng nhập thất bại",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Số hành động audit theo ACTION (LOGIN, CREATE, UPDATE, DELETE, READ, UPLOAD, INGEST...) trong **14 NGÀY GẦN NHẤT** (cửa sổ cố định — xem giải thích timeout ở panel ①).\n\nGiá trị lấy từ enum `AuditAction` trong code — thêm action mới thì panel tự có series mới.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 33,
+        "w": 8,
+        "h": 8
+      },
+      "id": 233,
+      "options": {
+        "displayMode": "gradient",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "maxVizHeight": 300,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (action) (count_over_time({app=~\"$app\"} |= \"audit\" | logfmt | action != \"\" [14d])))",
+          "legendFormat": "{{action}}",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Audit theo action",
+      "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 41
+      },
+      "id": 240,
+      "panels": [],
+      "title": "⑤ Log stream",
+      "type": "row",
+      "description": "Log thô, dùng ô search trong panel để lọc thêm. Mẹo: thêm `|= \"chuỗi\"` để tìm text, hoặc `| pattern ...` để chỉ hiện phần message."
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Log theo level đang chọn ở biến `$level`, MỚI NHẤT TRƯỚC.\n\n⚠️ Panel log stream trả NỘI DUNG log nên NẶNG hơn metric query rất nhiều. Đừng chọn range 30 ngày — Loki có thể timeout 30s hoặc kéo về hàng chục nghìn dòng làm treo browser.\n\n`dedupStrategy: none` để KHÔNG gộp dòng trùng (log có timestamp khác nhau nên không thực sự trùng).\n\n⚠️ GIỚI HẠN TIME RANGE: Loki phải SCAN toàn bộ chunk trong range để tìm text filter. Đo thực tế: 24h nhanh (<2s), **30 ngày vượt timeout 30s** của Grafana dataproxy → panel trắng. Giữ range ≤ 7 ngày cho panel log stream.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 10
+      },
+      "id": 241,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": true,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{app=~\"$app\", host=~\"$host\", level=~\"$level\"}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Log stream (theo level đã chọn)",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Chỉ ERROR và WARN, dùng `| pattern` để CHỈ HIỆN phần logger + message (bỏ timestamp/thread/level cho gọn):\n  `<_> <_> [<_>] <_> <logger> - <msg>` → `line_format \"{{.logger}} | {{.msg}}\"`\n\nNhờ line_format, mỗi dòng hiển thị dạng `ai.service.X | nội dung` — dễ quét mắt hơn nhiều so với log thô.\n\n⚠️ Pattern ở đây CHỈ khớp chính xác khi format log là `%d [%thread] %-5level %logger - %msg`. `%logger` KHÔNG pad nên pattern `<logger> - ` khớp đúng. (Khác panel Top class: panel đó sum by logger nên phải dùng regexp để trim space do `%-5level` pad.)\n\n⚠️ GIỚI HẠN TIME RANGE: Loki phải SCAN toàn bộ chunk trong range để tìm text filter. Đo thực tế: 24h nhanh (<2s), **30 ngày vượt timeout 30s** của Grafana dataproxy → panel trắng. Giữ range ≤ 7 ngày cho panel log stream.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 12,
+        "h": 10
+      },
+      "id": 242,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{app=~\"$app\", host=~\"$host\", level=~\"ERROR|WARN\"} | pattern `<_> <_> [<_>] <_> <logger> - <msg>` | line_format \"{{.logger}} | {{.msg}}\"",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Chỉ ERROR / WARN (logger | message)",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Audit log, parse bằng `| logfmt` để Grafana hiện từng field (action, resource, status, user, ip, org, method, path, error) thành cột riêng trong phần chi tiết dòng log. Click vào dòng để xem đầy đủ field.\n\n⚠️ Panel TRỐNG với range 24h là ĐÚNG: audit log chỉ 31 dòng / 30 ngày, dòng cuối là 21/12. App chỉ đẩy audit lên Loki khi chạy profile `monitoring`.\n\n⚠️ Đừng chọn range 30 ngày — `| logfmt` phải parse dòng khớp filter, 30 ngày vượt timeout 30s. Chọn **7 ngày** là hợp lý cho panel này.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 52,
+        "w": 12,
+        "h": 10
+      },
+      "id": 243,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": true,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{app=~\"$app\"} |= \"audit\" | logfmt",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Audit stream (logfmt đã parse)",
+      "type": "logs"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+    "core-service",
+    "loki",
+    "logs"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "definition": "label_values(app)",
+        "includeAll": true,
+        "label": "App",
+        "multi": true,
+        "name": "app",
+        "options": [],
+        "query": {
+          "label": "app",
+          "refId": "StandardVariableQuery",
+          "type": "label_values"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query",
+        "allValue": ".+"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "definition": "label_values(level)",
+        "includeAll": true,
+        "label": "Level",
+        "multi": true,
+        "name": "level",
+        "options": [],
+        "query": {
+          "label": "level",
+          "refId": "StandardVariableQuery",
+          "type": "label_values"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query",
+        "allValue": ".+"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "definition": "label_values(host)",
+        "includeAll": true,
+        "label": "Host",
+        "multi": true,
+        "name": "host",
+        "options": [],
+        "query": {
+          "label": "host",
+          "refId": "StandardVariableQuery",
+          "type": "label_values"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query",
+        "allValue": ".+"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Loki — core-service (log)",
+  "uid": "loki-core-service",
+  "version": 7,
+  "weekStart": ""
+}
