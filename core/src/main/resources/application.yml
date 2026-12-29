@@ -275,9 +275,10 @@ rag:
 #   Nếu sai path → 404 → indicator DOWN → /actuator/health trả 503 → blackbox
 #   báo core-service DOWN dù app vẫn chạy. Đổi prefix bên ingestion thì đổi ở đây.
 ingestion:
-  url: "http://192.168.30.73:8000"
+  # url: "http://192.168.30.73:8000"
+  url: "http://192.168.10.248:8080"
   read-timeout-ms: 180000
-  health-path: "${INGESTION_HEALTH_PATH:/api/health}"
+  health-path: "${INGESTION_HEALTH_PATH:/health}"
 
 # ============================================================================
 # MINIO (lưu trữ đối tượng - file đính kèm, notebook source...)

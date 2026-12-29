@@ -24,7 +24,7 @@ public enum ApiResponseStatus {
     // ========================================================================
     USERNAME_CAN_NOT_BE_NULL_OR_EMPTY(1003, "Username cannot be null or empty", HttpStatus.BAD_REQUEST),
     PASSWORD_CAN_NOT_BE_NULL_OR_EMPTY(1004, "Password cannot be null or empty", HttpStatus.BAD_REQUEST),
-    INVALID_PASSWORD(1005, "Password length must be at least 5 characters", HttpStatus.BAD_REQUEST),
+    INVALID_PASSWORD(1005, "Password must be between 5 and 72 characters", HttpStatus.BAD_REQUEST),
     USER_SOURCE_CAN_NOT_BE_NULL_OR_EMPTY(1006, "Source cannot be null or empty", HttpStatus.BAD_REQUEST),
     TOKEN_CAN_NOT_BE_NULL_OR_EMPTY(1007, "Token cannot be null or empty", HttpStatus.BAD_REQUEST),
     UNAUTHENTICATED(1008, "Unauthenticated", HttpStatus.UNAUTHORIZED),

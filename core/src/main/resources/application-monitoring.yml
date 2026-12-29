@@ -77,7 +77,7 @@ spring:
   # Mặc định trỏ về DB LAN giống profile win. Override khi muốn dùng DB local:
   #   DB_HOST=localhost DB_PORT=5432 DB_NAME=core_service_1
   datasource:
-    url: "jdbc:postgresql://${DB_HOST:192.168.30.72}:${DB_PORT:5432}/${DB_NAME:core_service_1}"
+    url: "jdbc:postgresql://${DB_HOST:192.168.30.72}:${DB_PORT:5432}/${DB_NAME:core_service_dev}"
     username: "${DB_USERNAME:postgres}"
     password: "${DB_PASSWORD:P@ssw0rd}"
     hikari:
